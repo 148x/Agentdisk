@@ -8,3 +8,8 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.82"
 description = "The honest disk report for AI coding agents."
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

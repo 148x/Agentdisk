@@ -53,7 +53,7 @@ jobs:
       - name: Plugin manifests are valid JSON
         shell: bash
         run: |
-          for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json .mcp.json hooks/hooks.json gemini-extension.json; do
+          for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json .mcp.json hooks/hooks.json gemini-extension.json npm/package.json server.json; do
             python3 -m json.tool "$f" > /dev/null || { echo "invalid: $f"; exit 1; }
           done
 
@@ -74,7 +74,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --all --locked --target ${{ matrix.target }}
-      - name: Runs on Alpine
+      - name: npm package
         run: |
           cargo build --release --locked -p agentdisk --target ${{ matrix.target }}
+          ./scripts/test-npm.sh target/${{ matrix.target }}/release/agentdisk ${{ matrix.target }}
+      - name: Runs on Alpine
+        run: |
           docker run --rm -v "$PWD:/repo:ro" alpine:3.22 sh -c '/repo/target/${{ matrix.target }}/release/agentdisk check && /repo/target/${{ matrix.target }}/release/agentdisk fit --worktrees 0 --need 1'

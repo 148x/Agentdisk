@@ -2437,6 +2437,8 @@ fn manifest_versions_match_cargo() {
         ".claude-plugin/plugin.json",
         ".claude-plugin/marketplace.json",
         "gemini-extension.json",
+        "npm/package.json",
+        "server.json",
     ] {
         let text = fs::read_to_string(root.join(f)).unwrap();
         let needle = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));

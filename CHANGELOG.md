@@ -16,6 +16,7 @@
 
 - One command installs the release binary without root or Rust: `scripts/install.sh` for Linux and macOS, `scripts/install.ps1` for Windows. Both check the SHA-256 first.
 - New static Linux binaries for x86-64 and ARM64. They also run on Alpine and on distributions with an older glibc.
+- Every release now carries an npm package with the binaries for all systems: no dependencies, no install script, no download.
 - The Claude Code plugin says so when the `agentdisk` program is missing, instead of staying silent.
 
 ### Reports and cleanup
