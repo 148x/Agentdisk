@@ -3,6 +3,9 @@
 [Install the `agentdisk` binary](../README.md#install) first, so `agentdisk` runs from a terminal.
 Every client below starts the same stdio server: `agentdisk mcp`.
 
+With Node.js there is nothing to install first: use the command `npx` with the arguments `-y`, `@laaielichter/agentdisk` and `mcp`
+instead of `agentdisk` and `mcp`.
+
 The MCP server offers read-only tools plus `agentdisk_plan`. It has **no** tool to apply,
 restore, purge or compact: only you can do that, in your own terminal.
 

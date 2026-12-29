@@ -6,10 +6,10 @@ name: Release
 # - a release published by hand on GitHub.
 #
 # The same run puts the version on npm with trusted publishing, so there is no token. One-time setup
-# on npmjs.com: package agentdisk > Settings > Trusted Publisher > GitHub Actions, user laaielichter,
+# on npmjs.com: package @laaielichter/agentdisk > Settings > Trusted Publisher > GitHub Actions, user laaielichter,
 # repository Agentdisk (exactly this spelling), workflow release.yml. npm allows that only for a package
 # that exists, so the very first version goes out by hand from the release:
-#   npm publish https://github.com/laaielichter/Agentdisk/releases/download/v0.4.0/agentdisk-npm-0.4.0.tgz
+#   npm publish https://github.com/laaielichter/Agentdisk/releases/download/v0.4.1/agentdisk-npm-0.4.1.tgz
 # A version that is on GitHub but not on npm is tried again at every push to main, and by running this
 # workflow by hand.
 on:
@@ -154,15 +154,15 @@ jobs:
         run: |
           version="${TAG#v}"
           package="agentdisk-npm-${version}.tgz"
-          if npm view "agentdisk@${version}" version >/dev/null 2>&1; then
-            echo "agentdisk@${version} is already on npm"; exit 0
+          if npm view "@laaielichter/agentdisk@${version}" version >/dev/null 2>&1; then
+            echo "@laaielichter/agentdisk@${version} is already on npm"; exit 0
           fi
           if ! gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern "${package}"; then
             echo "Release ${TAG} has no npm package; nothing to publish."; exit 0
           fi
           npm install -g npm@11
           if npm publish "./${package}" --provenance --access public 2> publish.log; then
-            echo "agentdisk@${version} is on npm"
+            echo "@laaielichter/agentdisk@${version} is on npm"
           elif grep -qE 'E401|E403|ENEEDAUTH|E404|OIDC|trusted publish' publish.log; then
             cat publish.log
             echo "::warning::npm refused the publish: the first version goes out by hand, and trusted publishing must be set up. The top of release.yml has the steps. Then run this workflow again."

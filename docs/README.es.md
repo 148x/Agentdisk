@@ -1,5 +1,5 @@
 <p align="center"><a href="../README.md">English</a> | Español</p>
-<p align="center"><sub>Esta traducción corresponde a la versión 0.4.0 del README en inglés.</sub></p>
+<p align="center"><sub>Esta traducción corresponde a la versión 0.4.1 del README en inglés.</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk: despeja el desorden y conserva el trabajo." width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="Ícono de unidad de agentdisk"></p>
 <h1 align="center">agentdisk</h1>
@@ -66,6 +66,8 @@ irm https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/instal
 
 El script descarga un binario de la última versión, comprueba su SHA-256 y lo instala solo para tu usuario
 (`~/.local/bin` o `%LOCALAPPDATA%\Programs\agentdisk`). No necesita root ni Rust.
+
+Con Node.js, sin instalar nada antes: `npx @laaielichter/agentdisk scan -p ~/Projects`
 
 A mano: descarga el archivo para tu sistema desde la
 [página de versiones](https://github.com/laaielichter/Agentdisk/releases/latest), descomprímelo y coloca

@@ -5,22 +5,22 @@ tools left on your disk, check if the next git worktrees still fit, and get your
 A command line tool and an MCP server for Windows, macOS and Linux.
 
 ```sh
-npx agentdisk scan -p ~/Projects              # what is there; changes nothing
-npx agentdisk fit ~/Projects/app --worktrees 5 # will five more worktrees fit?
-npx agentdisk plan -p ~/Projects --free 20    # plan just enough to free 20 GB
+npx @laaielichter/agentdisk scan -p ~/Projects               # what is there; changes nothing
+npx @laaielichter/agentdisk fit ~/Projects/app --worktrees 5 # will five more worktrees fit?
+npx @laaielichter/agentdisk plan -p ~/Projects --free 20     # plan just enough to free 20 GB
 ```
 
-Or install it: `npm install -g agentdisk`
+Or install it with `npm install -g @laaielichter/agentdisk`; the command is then `agentdisk`.
 
 ## Use it from your agent
 
 Any client that speaks MCP:
 
 ```json
-{ "mcpServers": { "agentdisk": { "command": "npx", "args": ["-y", "agentdisk", "mcp"] } } }
+{ "mcpServers": { "agentdisk": { "command": "npx", "args": ["-y", "@laaielichter/agentdisk", "mcp"] } } }
 ```
 
-Claude Code: `claude mcp add agentdisk -- npx -y agentdisk mcp`
+Claude Code: `claude mcp add agentdisk -- npx -y @laaielichter/agentdisk mcp`
 
 An agent can look and plan. It has no tool to move or delete files: a person applies a plan in the terminal, items
 go to quarantine first, and `agentdisk restore` puts them back.

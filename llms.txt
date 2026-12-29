@@ -6,6 +6,7 @@ agentdisk reports disk space used by AI coding agents and dev projects, and make
 
 - Linux, macOS: `curl -fsSL https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.sh | sh`
 - Windows: `irm https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.ps1 | iex`
+- With Node.js, nothing to install: `npx -y @laaielichter/agentdisk scan -p <projects-folder>`, or as MCP server `npx -y @laaielichter/agentdisk mcp`
 
 Ask the user first. It installs one checked binary for the user, without root.
 

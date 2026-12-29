@@ -21,7 +21,7 @@ agentdisk measures what coding agents leave on disk and makes reversible cleanup
 | Plan for a certain amount of space | `agentdisk_plan` with `free_gb` | `agentdisk plan -p <dir> --free <GB>` |
 | What was moved aside | `agentdisk_quarantine` | `agentdisk quarantine` |
 
-If the MCP tools are missing, use the CLI. If the CLI is missing, offer to install it instead of guessing sizes with `du`: https://github.com/laaielichter/Agentdisk#install has one command per system. Install only when the user agrees.
+If the MCP tools are missing, use the CLI. If the CLI is missing, offer to install it instead of guessing sizes with `du`: https://github.com/laaielichter/Agentdisk#install has one command per system. Install only when the user agrees. With Node.js, `npx -y @laaielichter/agentdisk` runs it without installing.
 
 MCP answers show the 20 biggest rows; pass `limit: 0` for all, or `json: true` when you will process the numbers.
 
