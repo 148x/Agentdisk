@@ -1,17 +1,29 @@
 name: MCP Registry
 
 # Lists agentdisk in the official MCP Registry (registry.modelcontextprotocol.io).
-# Run it by hand after a new version is on npm: Actions > MCP Registry > Run workflow.
+# It runs by itself after every Release run on main and does nothing when this version is already listed
+# or not on npm yet. By hand: Actions > MCP Registry > Run workflow.
 # GitHub proves who owns the io.github.laaielichter namespace, so no login or token is needed.
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
 jobs:
   publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -35,20 +47,33 @@ jobs:
             console.log("server.json matches npm/package.json " + p.name + "@" + p.version);
           '
 
-      - name: Check that this version is on npm
+      - name: Check what is on npm and in the registry
+        id: state
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          version=$(node -p 'require("./npm/package.json").version')
-          published=$(npm view "@laaielichter/agentdisk@${version}" version 2>/dev/null || true)
-          if [ "${published}" != "${version}" ]; then
-            echo "@laaielichter/agentdisk@${version} is not on npm yet. Publish it there first."; exit 1
-          fi
-          echo "@laaielichter/agentdisk@${version} is on npm"
           name=$(node -p 'require("./server.json").name')
-          if [ "$(npm view "@laaielichter/agentdisk@${version}" mcpName 2>/dev/null)" != "${name}" ]; then
-            echo "@laaielichter/agentdisk@${version} on npm has no mcpName ${name}. Publish a version that has it first."; exit 1
+          version=$(node -p 'require("./server.json").version')
+          package="@laaielichter/agentdisk@${version}"
+          url="https://registry.modelcontextprotocol.io/v0.1/servers/${name/\//%2F}/versions/${version}"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' "${url}")" = 200 ]; then
+            echo "${name} ${version} is already in the MCP Registry"; exit 0
           fi
+          # npm can need a moment to show a version that was published just now.
+          for attempt in 1 2 3 4 5; do
+            found=$(npm view "${package}" mcpName 2>/dev/null || true)
+            [ "${found}" = "${name}" ] && break
+            [ "${attempt}" = 5 ] || sleep 15
+          done
+          if [ "${found}" != "${name}" ]; then
+            message="${package} with mcpName ${name} is not on npm, so it can't be listed yet."
+            if [ "${EVENT}" = workflow_dispatch ]; then echo "::error::${message}"; exit 1; fi
+            echo "::warning::${message}"; exit 0
+          fi
+          echo "publish=true" >> "${GITHUB_OUTPUT}"
 
       - name: Install MCP Registry publisher
+        if: steps.state.outputs.publish == 'true'
         env:
           MCP_PUBLISHER_VERSION: v1.8.0
           MCP_PUBLISHER_SHA256_LINUX_AMD64: 1370446bbe74d562608e8005a6ccce02d146a661fbd78674e11cc70b9618d6cf
@@ -61,10 +86,13 @@ jobs:
           chmod +x mcp-publisher
 
       - name: Validate server.json
+        if: steps.state.outputs.publish == 'true'
         run: ./mcp-publisher validate
 
       - name: Log in with GitHub
+        if: steps.state.outputs.publish == 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish
+        if: steps.state.outputs.publish == 'true'
         run: ./mcp-publisher publish
