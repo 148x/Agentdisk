@@ -6,5 +6,5 @@
   "homepage": "https://github.com/laaielichter/agentdisk",
   "repository": "https://github.com/laaielichter/agentdisk",
   "license": "MIT OR Apache-2.0",
-  "keywords": ["disk", "cleanup", "worktrees", "mcp", "agents", "windows", "godot"]
+  "keywords": ["ai-agents", "coding-agents", "claude-code", "mcp-server", "disk-cleanup", "disk-usage", "git-worktree", "node-modules", "developer-tools", "godot"]
 }

@@ -3,11 +3,14 @@
 <h1 align="center">agentdisk</h1>
 <p align="center">English | <a href="docs/README.es.md">Español</a></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">Website</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">Get agentdisk</a> · <a href="docs/clients.md">Connect your agent</a></p>
-<p align="center"><b>The honest disk report for AI coding agents: what Claude Code, Cursor, Codex and friends left on your disk, and a cleanup you can undo.</b></p>
+<p align="center"><b>Disk cleanup for AI coding agents, with undo. See what Claude Code, Cursor, Codex and 31 more left on your disk,<br>check if the next worktrees still fit, and get your space back without losing work.</b></p>
 <p align="center">
+  <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="LICENSE"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
-  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2">
+  <a href="docs/clients.md"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
+  <a href="#supported-agents-and-tools"><img alt="34 agents and tools" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -20,6 +23,8 @@ transcripts and duplicate `node_modules`, `.venv`, `target/` and `.godot/` folde
 agents leave behind. It shows what is *really* reclaimable and cleans up only what is safe, with undo.
 
 ## Quickstart
+
+[Install it with one command](#install), then:
 
 ```sh
 agentdisk scan -p ~/Projects
@@ -35,6 +40,26 @@ agentdisk plan -p ~/Projects     # a plan; moves nothing
 agentdisk apply <plan-id>        # you type a code; items move to quarantine
 agentdisk restore <plan-id>      # changed your mind? everything goes back
 ```
+
+### Let your agent ask first
+
+With the [MCP server](#use-it-from-your-agent-mcp-server) connected, an agent can check before it fills the disk:
+
+```text
+You     Start 40 agents on this repo, each in its own worktree.
+
+Agent   agentdisk_fit { "path": ".", "worktrees": 40 }
+
+        agentdisk fit: NO, it does not fit
+          One worktree:  1.42 GiB (28.62 MiB files, 1.40 GiB dependencies and build output)
+          Needed:        57.00 GiB for 40 worktree(s)
+          Room for:      26 worktree(s)
+        Free 19.69 GiB first: agentdisk plan -p <projects folder> --free 20
+
+Agent   There is room for 26 now. I can prepare a plan that frees 20 GB. You approve it in your terminal.
+```
+
+<sub>An example conversation; the numbers come from a sample repository and the output is shortened.</sub>
 
 ### Try it on sample data
 
