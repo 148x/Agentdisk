@@ -38,14 +38,14 @@ jobs:
       - name: Check that this version is on npm
         run: |
           version=$(node -p 'require("./npm/package.json").version')
-          published=$(npm view "agentdisk@${version}" version 2>/dev/null || true)
+          published=$(npm view "@laaielichter/agentdisk@${version}" version 2>/dev/null || true)
           if [ "${published}" != "${version}" ]; then
-            echo "agentdisk@${version} is not on npm yet. Publish it there first."; exit 1
+            echo "@laaielichter/agentdisk@${version} is not on npm yet. Publish it there first."; exit 1
           fi
-          echo "agentdisk@${version} is on npm"
+          echo "@laaielichter/agentdisk@${version} is on npm"
           name=$(node -p 'require("./server.json").name')
-          if [ "$(npm view "agentdisk@${version}" mcpName 2>/dev/null)" != "${name}" ]; then
-            echo "agentdisk@${version} on npm has no mcpName ${name}. Publish a version that has it first."; exit 1
+          if [ "$(npm view "@laaielichter/agentdisk@${version}" mcpName 2>/dev/null)" != "${name}" ]; then
+            echo "@laaielichter/agentdisk@${version} on npm has no mcpName ${name}. Publish a version that has it first."; exit 1
           fi
 
       - name: Install MCP Registry publisher

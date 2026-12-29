@@ -5,13 +5,13 @@
   "description": "Disk cleanup for AI coding agents, with undo: worktrees, node_modules, caches. Read-only + plans.",
   "websiteUrl": "https://laaielichter.github.io/Agentdisk/",
   "repository": { "url": "https://github.com/laaielichter/Agentdisk", "source": "github" },
-  "version": "0.4.0",
+  "version": "0.4.1",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "agentdisk",
-      "version": "0.4.0",
+      "identifier": "@laaielichter/agentdisk",
+      "version": "0.4.1",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]

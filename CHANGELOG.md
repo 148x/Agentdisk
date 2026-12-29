@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.1
+
+- agentdisk is on npm as `@laaielichter/agentdisk`: `npx @laaielichter/agentdisk scan` runs it without installing, and `npx -y @laaielichter/agentdisk mcp` starts the MCP server. The command is still `agentdisk`. npm does not accept the short name, because it looks too much like another package.
+
 ## 0.4.0
 
 ### For agents

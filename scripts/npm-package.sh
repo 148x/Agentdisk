@@ -27,5 +27,5 @@ for target in "${targets[@]}"; do
   install -m 755 "$work/$name/$exe" "$work/package/native/$target/$exe"
 done
 (cd "$work/package" && npm pack --silent --pack-destination "$work" >/dev/null)
-mv "$work/agentdisk-$version.tgz" "$dist/agentdisk-npm-$version.tgz"
+mv "$work"/*.tgz "$dist/agentdisk-npm-$version.tgz"
 echo "$dist/agentdisk-npm-$version.tgz (${#targets[@]} systems)"
