@@ -372,12 +372,78 @@ fn wt_status(w: &WorktreeItem) -> String {
     st.join(", ")
 }
 
+/// Which rows of a report to show. The summary always counts everything.
+#[derive(Debug, Clone, Default)]
+pub struct View {
+    /// Only the biggest so many rows of each list.
+    pub limit: Option<usize>,
+    /// Only rows that take at least this much on disk.
+    pub min_bytes: u64,
+    pub full_paths: bool,
+}
+
+/// What a `View` left out of one list.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Omitted {
+    count: usize,
+    bytes: u64,
+}
+
+impl View {
+    fn select<'a, T>(&self, items: &'a [T], size: fn(&T) -> u64) -> (Vec<&'a T>, Omitted) {
+        let (mut shown, mut hidden): (Vec<&T>, Vec<&T>) =
+            items.iter().partition(|i| size(i) >= self.min_bytes);
+        if let Some(limit) = self.limit.filter(|n| *n < shown.len()) {
+            shown.sort_by_key(|i| std::cmp::Reverse(size(i)));
+            hidden.extend(shown.split_off(limit));
+        }
+        let omitted = Omitted {
+            count: hidden.len(),
+            bytes: hidden.iter().map(|i| size(i)).sum(),
+        };
+        (shown, omitted)
+    }
+}
+
+impl Omitted {
+    fn line(self) -> String {
+        if self.count == 0 {
+            return String::new();
+        }
+        format!(
+            "  … and {} smaller ({}) not shown\n",
+            self.count,
+            human(self.bytes)
+        )
+    }
+    fn json(self) -> Value {
+        Value::obj(vec![
+            ("count", self.count.into()),
+            ("allocated_bytes", self.bytes.into()),
+        ])
+    }
+}
+
 /// Human-readable report.
 pub fn render(r: &Report) -> String {
     render_with_paths(r, false)
 }
 
 pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
+    render_view(
+        r,
+        &View {
+            full_paths,
+            ..View::default()
+        },
+    )
+}
+
+pub fn render_view(r: &Report, view: &View) -> String {
+    let full_paths = view.full_paths;
+    let (agents, agents_omitted) = view.select(&r.agents, |a| a.totals.allocated_bytes);
+    let (worktrees, worktrees_omitted) = view.select(&r.worktrees, |w| w.totals.allocated_bytes);
+    let (eco, eco_omitted) = view.select(&r.eco, |e| e.totals.allocated_bytes);
     let now = r.generated;
     let mut out = format!("agentdisk scan — {}\n", util::datetime(now));
     out.push_str("Read-only. Nothing was changed.\n\n");
@@ -386,7 +452,7 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
     if r.agents.is_empty() {
         out.push_str("  No agent or tool data found.\n");
     } else {
-        let mut rows: Vec<&AgentItem> = r.agents.iter().collect();
+        let mut rows = agents;
         rows.sort_by_key(|x| std::cmp::Reverse(x.totals.allocated_bytes));
         let rows: Vec<Vec<String>> = rows
             .iter()
@@ -406,6 +472,7 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
             &rows,
             &[3, 4],
         ));
+        out.push_str(&agents_omitted.line());
         out.push_str("  * = undocumented location, report only.\n");
     }
 
@@ -419,8 +486,7 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
             out.push_str("  No extra worktrees found.\n");
         }
     } else {
-        let rows: Vec<Vec<String>> = r
-            .worktrees
+        let rows: Vec<Vec<String>> = worktrees
             .iter()
             .map(|w| {
                 vec![
@@ -453,16 +519,17 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
             &rows,
             &[3, 4, 5],
         ));
+        out.push_str(&worktrees_omitted.line());
     }
 
     out.push_str(&format!("\nDEPENDENCY & BUILD FOLDERS ({})\n", r.eco.len()));
     if r.eco.is_empty() {
         out.push_str("  None found.\n");
     } else {
-        let rows: Vec<Vec<String>> = r
-            .eco
+        let most = view.limit.unwrap_or(40);
+        let rows: Vec<Vec<String>> = eco
             .iter()
-            .take(40)
+            .take(most)
             .map(|e| {
                 vec![
                     e.rule.dir.to_string(),
@@ -493,12 +560,13 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
             &rows,
             &[3, 4, 5],
         ));
-        if r.eco.len() > 40 {
+        if eco.len() > most {
             out.push_str(&format!(
                 "  … and {} more (use --json for all)\n",
-                r.eco.len() - 40
+                eco.len() - most
             ));
         }
+        out.push_str(&eco_omitted.line());
     }
 
     let s = summary(r);
@@ -575,9 +643,16 @@ fn totals_json(t: &Totals) -> Value {
 pub const SCHEMA_VERSION: u64 = 1;
 
 pub fn to_json(r: &Report) -> Value {
+    to_json_view(r, &View::default())
+}
+
+/// With a limit or minimum size, `omitted` says what was left out.
+pub fn to_json_view(r: &Report, view: &View) -> Value {
     let s = summary(r);
-    let agents = r
-        .agents
+    let (agents, agents_omitted) = view.select(&r.agents, |a| a.totals.allocated_bytes);
+    let (worktrees, worktrees_omitted) = view.select(&r.worktrees, |w| w.totals.allocated_bytes);
+    let (eco, eco_omitted) = view.select(&r.eco, |e| e.totals.allocated_bytes);
+    let agents = agents
         .iter()
         .map(|a| {
             Value::obj(vec![
@@ -593,8 +668,7 @@ pub fn to_json(r: &Report) -> Value {
             ])
         })
         .collect::<Vec<_>>();
-    let worktrees = r
-        .worktrees
+    let worktrees = worktrees
         .iter()
         .map(|w| {
             Value::obj(vec![
@@ -615,8 +689,7 @@ pub fn to_json(r: &Report) -> Value {
             ])
         })
         .collect::<Vec<_>>();
-    let eco = r
-        .eco
+    let eco = eco
         .iter()
         .map(|e| {
             Value::obj(vec![
@@ -636,7 +709,7 @@ pub fn to_json(r: &Report) -> Value {
             policies.insert(a.id.clone(), p.clone());
         }
     }
-    Value::obj(vec![
+    let mut fields = vec![
         ("schema_version", SCHEMA_VERSION.into()),
         ("tool", "agentdisk".into()),
         ("version", crate::VERSION.into()),
@@ -678,7 +751,18 @@ pub fn to_json(r: &Report) -> Value {
                 .collect::<Vec<_>>()
                 .into(),
         ),
-    ])
+    ];
+    if view.limit.is_some() || view.min_bytes > 0 {
+        fields.push((
+            "omitted",
+            Value::obj(vec![
+                ("agents", agents_omitted.json()),
+                ("worktrees", worktrees_omitted.json()),
+                ("build_folders", eco_omitted.json()),
+            ]),
+        ));
+    }
+    Value::obj(fields)
 }
 
 #[cfg(test)]
@@ -785,6 +869,29 @@ mod tests {
                 "unexpected JSON summary field {field}"
             );
         }
+    }
+
+    #[test]
+    fn a_view_shows_the_biggest_rows_and_counts_the_rest() {
+        let report = summary_report();
+        let view = View {
+            limit: Some(1),
+            min_bytes: 15,
+            full_paths: false,
+        };
+        let json = to_json_view(&report, &view);
+        let agents = json.get("agents").unwrap().as_arr().unwrap();
+        assert_eq!(agents.len(), 1);
+        let bytes = |v: &Value| v.get("allocated_bytes").and_then(Value::as_u64);
+        assert_eq!(bytes(agents[0].get("totals").unwrap()), Some(1_000));
+        let omitted = json.get("omitted").unwrap().get("agents").unwrap();
+        assert_eq!(omitted.get("count").and_then(Value::as_u64), Some(5));
+        assert_eq!(bytes(omitted), Some(360));
+        // The totals do not depend on what is shown.
+        assert_eq!(json.get("summary"), to_json(&report).get("summary"));
+        assert!(to_json(&report).get("omitted").is_none());
+        assert!(render_view(&report, &view).contains("… and 1 smaller (400 B) not shown"));
+        assert!(!render(&report).contains("not shown"));
     }
 
     #[test]

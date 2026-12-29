@@ -5,7 +5,9 @@ use agentdisk_core::json::Value;
 use agentdisk_core::paths::display;
 use agentdisk_core::scan::{self, ScanOptions};
 use agentdisk_core::size::{self, human};
-use agentdisk_core::{adapters, advise, check, compact, compare, config, explain, mcp, VERSION};
+use agentdisk_core::{
+    adapters, advise, check, compact, compare, config, explain, fit, mcp, VERSION,
+};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -68,13 +70,14 @@ LOOK (read-only):
     size <dir>  Measure one folder (size, on disk, freed if deleted)
     explain <dir>  What is this folder, who made it, may it be cleaned?
     advise      Ways to need less space (shared stores, duplicates, caches)
+    fit [repo]  Will new worktrees or a big build still fit? (--worktrees N, --need GB)
     check       Fast check of free space and agent worktrees (for hooks)
     adapters    List the agents agentdisk knows and where they keep data
     plans       List saved cleanup plans (--prune removes the ones nobody needs)
     quarantine  Show what earlier cleanups moved aside
 
 CLEAN UP (always reversible first):
-    plan             Make a cleanup plan (moves nothing)
+    plan             Make a cleanup plan (moves nothing; --free GB plans just enough)
     apply <id>       Move the plan's items to quarantine (human only, asks a code)
     restore <id>     Put a plan's items back
     purge            Delete quarantined items for good (default: older than 7 days)
@@ -222,10 +225,10 @@ fn full_paths(args: &Args) -> bool {
 
 fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let mut valued = SCAN_FLAGS.to_vec();
-    valued.push("compare");
+    valued.extend(["compare", "top", "min-mb"]);
     let a = parse(rest, &valued, &["json", "no-agents", "full-paths"])?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).")?;
+        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -240,27 +243,32 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         .transpose()?;
     let cfg = config::load();
     print_warnings(&cfg);
+    let view = scan::View {
+        limit: a.num("top")?.map(|n| n as usize),
+        min_bytes: a.num("min-mb")?.unwrap_or(0).saturating_mul(1024 * 1024),
+        full_paths: full_paths(&a),
+    };
     let r = scan::run(&scan_options(&a, &cfg)?);
     if let Some(previous) = previous {
-        let mut snapshot = scan::to_json(&r);
-        let changes = compare::compare(&previous, &snapshot)?;
+        // Compare everything, also what --top does not show.
+        let changes = compare::compare(&previous, &scan::to_json(&r))?;
+        let mut snapshot = scan::to_json_view(&r, &view);
         if a.has("json") {
             if let Value::Obj(fields) = &mut snapshot {
                 fields.push(("changes".into(), changes.to_json()));
             }
             outln!("{}", snapshot.pretty())?;
         } else {
-            let show_full_paths = full_paths(&a);
             out!(
                 "{}{}",
-                scan::render_with_paths(&r, show_full_paths),
-                changes.render(show_full_paths)
+                scan::render_view(&r, &view),
+                changes.render(view.full_paths)
             )?;
         }
     } else if a.has("json") {
-        outln!("{}", scan::to_json(&r).pretty())?;
+        outln!("{}", scan::to_json_view(&r, &view).pretty())?;
     } else {
-        out!("{}", scan::render_with_paths(&r, full_paths(&a)))?;
+        out!("{}", scan::render_view(&r, &view))?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -341,19 +349,7 @@ fn cmd_size(rest: &[String]) -> Result<ExitCode, CliError> {
         .unwrap_or_else(size::default_threads);
     each_folder(&a, |p| {
         let t = size::measure(Path::new(p), threads).map_err(|e| format!("{p}: {e}"))?;
-        let v = Value::obj(vec![
-            ("schema_version", 1u64.into()),
-            ("path", p.into()),
-            ("files", t.files.into()),
-            ("dirs", t.dirs.into()),
-            ("logical_bytes", t.logical_bytes.into()),
-            ("allocated_bytes", t.allocated_bytes.into()),
-            ("reclaimable_bytes", t.reclaimable_bytes.into()),
-            ("hardlinked_files", t.hardlinked_files.into()),
-            ("links_skipped", t.links_skipped.into()),
-            ("errors", t.errors.into()),
-            ("newest_mtime", t.newest_mtime.into()),
-        ]);
+        let v = size::to_json(p, &t);
         let mut s = format!(
             "{p}\n  files {}   folders {}   links skipped {}   errors {}\n",
             t.files, t.dirs, t.links_skipped, t.errors
@@ -399,7 +395,7 @@ fn cmd_advise(rest: &[String]) -> Result<ExitCode, CliError> {
 
 fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
     let mut valued = SCAN_FLAGS.to_vec();
-    valued.extend(["worktree-days", "build-days"]);
+    valued.extend(["worktree-days", "build-days", "free", "at"]);
     let a = parse(
         rest,
         &valued,
@@ -413,13 +409,18 @@ fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
         ],
     )?;
     if a.has("help") {
-        outln!("agentdisk plan [-p <dir>]... [--worktree-days N] [--build-days N]\n                [--no-worktrees] [--no-build] [--no-agent-caches] [--json]\n                [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nMakes and saves a cleanup plan. Moves nothing. A person applies it with\n`agentdisk apply <id>` in a terminal.")?;
+        outln!("agentdisk plan [-p <dir>]... [--worktree-days N] [--build-days N]\n                [--free <GB> [--at <dir>]] [--no-worktrees] [--no-build] [--no-agent-caches] [--json]\n                [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nMakes and saves a cleanup plan. Moves nothing. A person applies it with\n`agentdisk apply <id>` in a terminal.\n\n--free <GB> plans only what is needed to free that much, the cheapest to rebuild\nfirst, on the drive of --at (default: the first projects folder, or home).")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
+    if a.has("at") && !a.has("free") {
+        return Err("--at only works with --free".to_string().into());
+    }
     let cfg = config::load();
     print_warnings(&cfg);
     let opts = PlanOptions {
+        free_bytes: a.num("free")?.map(|gb| gb.saturating_mul(fit::GIB)),
+        free_at: a.one("at").map(PathBuf::from),
         scan: scan_options(&a, &cfg)?,
         worktree_days: a.num("worktree-days")?.unwrap_or(cfg.worktree_days),
         build_days: a.num("build-days")?.unwrap_or(cfg.build_days),
@@ -748,10 +749,52 @@ fn cmd_compact(rest: &[String]) -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
-    let a = parse(rest, &["min-free-gb", "max-worktrees"], &["json", "quiet"])?;
+fn cmd_fit(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(
+        rest,
+        &["worktrees", "need", "at", "min-free-gb", "depth", "threads"],
+        &["json"],
+    )?;
     if a.has("help") {
-        outln!("agentdisk check [--min-free-gb 20] [--max-worktrees 20] [--json] [--quiet]\n\nFast. Prints a warning when space is low or agent worktrees pile up.\nLimits default to min_free_gb and max_worktrees in config.toml (both 20 when unset).\nAlways exits 0, so it is safe in hooks. --quiet prints only warnings.")?;
+        outln!("agentdisk fit [<repo folder>] [--worktrees N (default 1)] [--need GB] [--at <dir>]\n              [--min-free-gb N] [--depth N] [--threads N] [--json]\n\nRead-only. Says if new worktrees, a big install or a build still fit on the disk.\nOne worktree is estimated as the checkout plus the dependency and build folders the\nrepository has now. --need adds other space; with --worktrees 0 only that is checked.\n--at is where they will be created, when that is another drive.\nmin_free_gb from config.toml (default 20) must stay free.\n\nExit code: 0 it fits, 1 it does not, 2 wrong use.")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(extra) = a.pos.get(1) {
+        return Err(format!("unexpected argument '{extra}'").into());
+    }
+    let cfg = config::load();
+    print_warnings(&cfg);
+    let f = fit::run(&fit::FitOptions {
+        repo: PathBuf::from(a.pos.first().map(String::as_str).unwrap_or(".")),
+        copies: a.num("worktrees")?.unwrap_or(1),
+        extra_bytes: a.num("need")?.unwrap_or(0).saturating_mul(fit::GIB),
+        at: a.one("at").map(PathBuf::from),
+        keep_free_bytes: a
+            .num("min-free-gb")?
+            .unwrap_or(cfg.min_free_gb)
+            .saturating_mul(fit::GIB),
+        max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
+        threads: a
+            .num("threads")?
+            .map(|n| n.max(1) as usize)
+            .unwrap_or_else(size::default_threads),
+    })?;
+    if a.has("json") {
+        outln!("{}", fit::to_json(&f).pretty())?;
+    } else {
+        out!("{}", fit::render(&f))?;
+    }
+    Ok(ExitCode::from(!f.fits() as u8))
+}
+
+fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(
+        rest,
+        &["min-free-gb", "max-worktrees", "path"],
+        &["json", "quiet"],
+    )?;
+    if a.has("help") {
+        outln!("agentdisk check [--min-free-gb 20] [--max-worktrees 20] [--path <dir>] [--json] [--quiet]\n\nFast. Prints a warning when space is low or agent worktrees pile up.\nLooks at the home drive and at the drive of --path (default: the current folder).\nLimits default to min_free_gb and max_worktrees in config.toml (both 20 when unset).\nAlways exits 0, so it is safe in hooks. --quiet prints only warnings.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
@@ -762,6 +805,7 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
         usize::try_from(a.num("max-worktrees")?.unwrap_or(cfg.max_worktrees as u64))
             .unwrap_or(usize::MAX),
         &cfg.adapters,
+        &[PathBuf::from(a.one("path").unwrap_or("."))],
     );
     if a.has("json") {
         outln!("{}", check::to_json(&h))?;
@@ -953,6 +997,7 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
             Ok(ExitCode::SUCCESS)
         }
         "compact" => cmd_compact(rest),
+        "fit" => cmd_fit(rest),
         "check" => cmd_check(rest),
         "adapters" => cmd_adapters(rest),
         "config" => cmd_config(rest),

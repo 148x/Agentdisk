@@ -75,6 +75,7 @@ fn json_commands_match_the_documented_fields() {
         ("scan", &["-p", path, "--no-agents"][..]),
         ("advise", &["-p", path, "--no-agents"][..]),
         ("check", &[][..]),
+        ("fit", &[path, "--worktrees", "0", "--min-free-gb", "0"][..]),
         ("size", &[path][..]),
         ("explain", &[path][..]),
         ("plan", &["-p", path, "--no-agents"][..]),
@@ -2662,5 +2663,258 @@ fn hidden_agent_folders_are_searched_for_worktrees_only() {
     }
     let (_, out, _) = run(&h, &["scan", "--no-agents", "-p", code.to_str().unwrap()]);
     assert!(out.contains("DEPENDENCY & BUILD FOLDERS (1)"), "{out}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+/// Reserve so large that no test machine has it free.
+const NO_ROOM: &str = "1000000";
+
+#[test]
+fn fit_counts_the_checkout_and_its_build_folders() {
+    use agentdisk_core::json::{parse, Value};
+    let h = tmp("fit");
+    let repo = h.join("app");
+    sample_repo(&repo);
+    fs::create_dir_all(repo.join("node_modules")).unwrap();
+    fs::write(repo.join("node_modules/a.js"), vec![1u8; 300_000]).unwrap();
+    // Another worktree inside the repository is not part of a new one.
+    let inner = repo.join(".claude/worktrees/w1");
+    git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "w1", inner.to_str().unwrap()],
+    );
+    fs::create_dir_all(inner.join("node_modules")).unwrap();
+    fs::write(inner.join("node_modules/a.js"), vec![1u8; 900_000]).unwrap();
+
+    let path = repo.to_str().unwrap();
+    let (code, out, err) = run(
+        &h,
+        &[
+            "fit",
+            path,
+            "--worktrees",
+            "3",
+            "--min-free-gb",
+            "0",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let fit = parse(&out).unwrap();
+    let n = |key: &str| fit.get(key).and_then(Value::as_u64).unwrap();
+    assert_eq!(fit.get("fits").and_then(Value::as_bool), Some(true));
+    assert_eq!(fit.get("build_folders").unwrap().as_arr().unwrap().len(), 1);
+    assert!(
+        (300_000..600_000).contains(&n("per_worktree_bytes")),
+        "{out}"
+    );
+    assert_eq!(n("needed_bytes"), 3 * n("per_worktree_bytes"));
+
+    // From inside a worktree the main checkout is what counts.
+    let (_, out, _) = run(&h, &["fit", inner.to_str().unwrap(), "--json"]);
+    let from_worktree = parse(&out).unwrap();
+    assert_eq!(
+        from_worktree.get("per_worktree_bytes"),
+        fit.get("per_worktree_bytes")
+    );
+
+    let (code, out, _) = run(&h, &["fit", path, "--min-free-gb", NO_ROOM]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("NO, it does not fit") && out.contains("--free "),
+        "{out}"
+    );
+    let (code, _, err) = run(&h, &["fit", h.to_str().unwrap()]);
+    assert_eq!(code, 2);
+    assert!(err.contains("not in a git repository"), "{err}");
+    let args = [
+        "fit",
+        h.to_str().unwrap(),
+        "--worktrees",
+        "0",
+        "--need",
+        "1",
+        "--min-free-gb",
+        "0",
+    ];
+    assert_eq!(run(&h, &args).0, 0);
+    assert!(!h.join("agentdisk").exists(), "fit must not write");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn plan_for_a_goal_leaves_out_what_is_not_needed() {
+    use agentdisk_core::json::{parse, Value};
+    let h = tmp("plan-goal");
+    let code_dir = h.join("code");
+    for name in ["a", "b"] {
+        let repo = code_dir.join(name);
+        sample_repo(&repo);
+        fs::create_dir_all(repo.join("node_modules")).unwrap();
+        fs::write(repo.join("node_modules/a.js"), vec![1u8; 100_000]).unwrap();
+    }
+    let path = code_dir.to_str().unwrap();
+    let base = ["plan", "--no-agents", "--build-days", "0", "-p", path];
+    let plan = |extra: &[&str]| {
+        let (code, out, err) = run(&h, &[&base[..], extra].concat());
+        assert_eq!(code, 0, "{err}");
+        out
+    };
+    let count = |v: &Value, key: &str| v.get(key).unwrap().as_arr().unwrap().len();
+
+    let all = parse(&plan(&["--json"])).unwrap();
+    assert_eq!(count(&all, "items"), 2);
+    assert!(all.get("goal").is_none());
+
+    let none = parse(&plan(&["--free", "0", "--json"])).unwrap();
+    assert_eq!((count(&none, "items"), count(&none, "skipped")), (0, 2));
+    assert_eq!(
+        none.get("goal")
+            .unwrap()
+            .get("reached")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+
+    let short = plan(&["--free", "1000"]);
+    assert!(
+        short.contains("Not reached: only") && short.contains("purge --plan"),
+        "{short}"
+    );
+
+    let (code, _, err) = run(&h, &[&base[..], &["--at", path]].concat());
+    assert_eq!(code, 2);
+    assert!(err.contains("--at only works with --free"), "{err}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn mcp_tools_answer_short_and_in_json() {
+    use agentdisk_core::json::{parse, Value};
+    use std::io::Write;
+    let h = tmp("mcp-agents");
+    let repo = h.join("app");
+    sample_repo(&repo);
+    for n in 0..25 {
+        let p = repo.join(format!("p{n:02}"));
+        fs::create_dir_all(p.join("node_modules")).unwrap();
+        fs::write(p.join("package.json"), "{}").unwrap();
+        fs::write(p.join("node_modules/a.js"), "x").unwrap();
+    }
+    let calls = [
+        ("agentdisk_scan", r#"{"projects":["app"],"json":true}"#),
+        (
+            "agentdisk_scan",
+            r#"{"projects":["app"],"json":true,"limit":0}"#,
+        ),
+        ("agentdisk_fit", r#"{"path":"app","json":true}"#),
+        ("agentdisk_size", r#"{"path":"app","json":true}"#),
+        ("agentdisk_check", r#"{"json":true}"#),
+        (
+            "agentdisk_plan",
+            r#"{"projects":["app"],"free_gb":1,"json":true}"#,
+        ),
+        ("agentdisk_plan", r#"{"free_gb":"1"}"#),
+        ("agentdisk_fit", r#"{"path":5}"#),
+    ];
+    let mut child = bin(&h)
+        .arg("mcp")
+        .current_dir(&h)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for (id, (name, args)) in calls.iter().enumerate() {
+        writeln!(
+            child.stdin.as_mut().unwrap(),
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"{name}","arguments":{args}}}}}"#
+        )
+        .unwrap();
+    }
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    let answers: Vec<(bool, String)> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let result = parse(line).unwrap();
+            let result = result.get("result").unwrap();
+            let text = result.get("content").unwrap().as_arr().unwrap()[0].get("text");
+            (
+                result.get("isError").and_then(Value::as_bool).unwrap(),
+                text.unwrap().as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(answers.len(), calls.len());
+    let json: Vec<Value> = answers[..6]
+        .iter()
+        .map(|(error, text)| {
+            assert!(!error, "{text}");
+            parse(text).unwrap()
+        })
+        .collect();
+    let rows = |v: &Value| v.get("build_folders").unwrap().as_arr().unwrap().len();
+    assert_eq!((rows(&json[0]), rows(&json[1])), (20, 25));
+    let omitted = json[0]
+        .get("omitted")
+        .unwrap()
+        .get("build_folders")
+        .unwrap();
+    assert_eq!(omitted.get("count").and_then(Value::as_u64), Some(5));
+    assert_eq!(json[2].get("worktrees").and_then(Value::as_u64), Some(1));
+    assert!(json[3].get("reclaimable_bytes").is_some());
+    assert!(json[4].get("other_drives").is_some());
+    assert!(json[5].get("goal").is_some());
+    assert!(answers[6].0 && answers[6].1.contains("'free_gb' must be a whole number"));
+    assert!(answers[7].0 && answers[7].1.contains("'path' must be a folder path"));
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_names_a_shared_package_cache_and_its_cleanup() {
+    let h = tmp("shared-cache");
+    let cache = h.join(".bun/install/cache/react");
+    fs::create_dir_all(&cache).unwrap();
+    let out = bin(&h)
+        .args(["explain", cache.to_str().unwrap()])
+        .env_remove("BUN_INSTALL")
+        .env_remove("BUN_INSTALL_CACHE_DIR")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("Inside the Bun cache") && text.contains("bun pm cache rm"),
+        "{text}"
+    );
+    assert!(text.contains("Verdict: keep"), "{text}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn cmake_build_folders_need_a_cache_file_inside() {
+    let h = tmp("cmake");
+    for (name, configured) in [("yes", true), ("no", false)] {
+        let build = h.join("code").join(name).join("build");
+        fs::create_dir_all(&build).unwrap();
+        fs::write(build.parent().unwrap().join("CMakeLists.txt"), "").unwrap();
+        fs::write(build.join("notes.txt"), "x").unwrap();
+        if configured {
+            fs::write(build.join("CMakeCache.txt"), "x").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)") && out.contains("cmake"),
+        "{out}"
+    );
     fs::remove_dir_all(h).unwrap();
 }
