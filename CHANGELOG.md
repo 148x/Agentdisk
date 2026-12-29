@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 0.4.0
+
+### For agents
+
+- New: `agentdisk fit [repo] --worktrees N --need GB` (MCP tool `agentdisk_fit`) says if new worktrees, a big install or a build still fit, how many worktrees there is room for and how much to free first. It counts the checkout plus the dependency and build folders the repository has now. Exit code 0 it fits, 1 it does not.
+- New: `plan --free <GB>` (MCP `free_gb`) plans only what is needed to free that much, the cheapest to rebuild first, on the drive you name with `--at`. The plan says when it cannot reach the goal, and that the space comes back after `purge`.
+- 14 more agents and tools, 34 in total: Factory Droid, Google Antigravity, Qwen Code, Kimi Code, goose, Kilo Code, Continue, Crush, OpenHands, Mistral Vibe, OpenClaw, Hermes Agent, Conductor and Vibe Kanban. Their paths come from their documentation or source code; tell us when one is different on your system.
+- MCP answers are short by default: `agentdisk_scan` shows the 20 biggest rows (`limit`, `min_mb`), and `json: true` works on scan, plan, size, check and fit too. On the command line: `scan --top N --min-mb N`.
+- `check` also looks at the drive you work on, not only the home drive (`--path`, JSON `other_drives`).
+
+### Install
+
+- One command installs the release binary without root or Rust: `scripts/install.sh` for Linux and macOS, `scripts/install.ps1` for Windows. Both check the SHA-256 first.
+- New static Linux binaries for x86-64 and ARM64. They also run on Alpine and on distributions with an older glibc.
+- The Claude Code plugin says so when the `agentdisk` program is missing, instead of staying silent.
+
+### Reports and cleanup
+
+- `scan --compare <file>` shows what grew or shrank since a saved `scan --json`. Thanks to @ViktorBystrov72! (#18, #92)
+- `keep` in `config.toml` lists folders that stay visible in scans and out of every cleanup. Thanks to @ViktorBystrov72! (#17, #91)
+- `scan` and `plan` show full paths when their output is piped or redirected, and with `--full-paths` in a terminal. Thanks to @ViktorBystrov72! (#49, #97)
+- `advise` and `explain` know 23 shared caches on every system instead of 9, plus Homebrew, CocoaPods and Xcode folders on macOS, each with the tool's own cleanup command.
+- 18 more build folders, among them `.nx`, `.output`, `.docusaurus`, `.nox`, `.pixi`, `cdk.out`, Swift `.build`, `Pods`, `DerivedData`, CMake, Elixir and Haskell output. The [full list](docs/build-folders.md) has the marker each one needs.
+
+### Fixes
+
+- Worktrees one folder deeper, like Codex's `~/.codex/worktrees/<id>/<repo>`, were counted twice, once as an orphan. They are now listed once.
+- Safety: when agentdisk was started from a git hook, `GIT_DIR` and similar variables could make its git checks look at another repository. It now ignores them.
+
+### Also in this release
+
 - `apply <id> --only 1,3` and `--skip 2` move only the chosen items of a plan. `plan` shows an item number column and `plan --json` a `number` field; quarantine entries keep the item's original plan position, so the rest of a plan can be applied later. Unknown numbers, and `--only` together with `--skip`, exit 2 before anything is checked or moved, and so does a selection that would also move an excluded item inside a selected folder. Thanks to @ViktorBystrov72! (#16, #88)
 - `restore <id> --dry-run` and `--json`: the preview checks every quarantined item with the same checks the real restore uses and writes nothing; `--json` lists each item as `restored`, `would_restore` or `skipped` with the reason. Without the flags nothing changes. Thanks to @ViktorBystrov72! (#24, #93)
 - `agentdisk help <command>`, `--help <command>` and `-h <command>` print that command's usage; an unknown topic and anything after `--version` exit 2. Thanks to @ViktorBystrov72! (#95, #96)

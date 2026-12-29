@@ -64,6 +64,9 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
           - { os: macos-latest, target: x86_64-apple-darwin, ext: "" }
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "" }
+          # Static: these run on every Linux, also with an old glibc or on Alpine.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: "" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, ext: "" }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -71,6 +74,10 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Build
         run: cargo build --release --locked -p agentdisk --target ${{ matrix.target }}
+      - name: The binary runs
+        # Apple silicon runs the Intel build through Rosetta.
+        shell: bash
+        run: target/${{ matrix.target }}/release/agentdisk${{ matrix.ext }} --version
       - name: Package
         shell: bash
         run: |

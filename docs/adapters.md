@@ -20,7 +20,7 @@ verified = "2026-10 on Windows 11"
 [[path]]
 id = "sessions"
 path = "{home}/.my-agent/sessions"
-class = "user-data"             # regenerable | user-data | protected | model
+class = "user-data"             # regenerable | user-data | protected | model | download
 documented = true               # false = found by users, not in official docs
 note = "Optional text shown in reports."
 
@@ -47,7 +47,7 @@ documented = true
 | `{env:VAR\|home/.x}` | value of `VAR`, else the fallback | | |
 | `{repo}` | a repository found while scanning projects (worktrees only) | | |
 
-A path segment of exactly `*` matches every sub-folder. `platforms = ["windows"]` limits a path to some systems. The allowed values are `windows`, `macos` and `linux`; any other value is an error. A `kind = "worktree"` path must have a `marker`.
+A path segment of exactly `*` matches every sub-folder. `platforms = ["windows"]` limits a path to some systems. The allowed values are `windows`, `macos` and `linux`; any other value is an error. A `kind = "worktree"` path must have a `marker`. When a match is not a checkout itself, its direct sub-folders are used, so `~/.my-agent/worktrees/<id>/<repo>` works too.
 
 ## Classes
 
@@ -55,5 +55,6 @@ A path segment of exactly `*` matches every sub-folder. `platforms = ["windows"]
 - **user-data**: history or work. Reported, never planned.
 - **protected**: settings, memories, credentials, extensions. Reported, never planned.
 - **model**: large downloads (local models). Reported, never planned.
+- **download**: tool files that can be downloaded again, such as SDKs and browsers. Reported, never planned.
 
 When unsure, choose `user-data`. Being wrong in that direction costs disk space; being wrong the other way costs someone's work.

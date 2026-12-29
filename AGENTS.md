@@ -5,11 +5,12 @@ agentdisk reports disk space used by AI coding agents and dev projects, and make
 ## Use it
 
 - `agentdisk check` — fast: free space and number of agent worktrees. Run before big work.
-- `agentdisk scan -p <projects-folder> [--json]` — full read-only report.
+- `agentdisk fit <repo> --worktrees N [--need GB] [--json]` — will new worktrees or a big build still fit? Exit code 0 yes, 1 no.
+- `agentdisk scan -p <projects-folder> [--top N] [--json]` — full read-only report; `--top 20` keeps it short.
 - `agentdisk explain <dir> [--json]` — what a folder is, who made it, and whether a plan would clean it.
 - `agentdisk size <dir> [--json]` — one folder; "freed if deleted" counts hardlinks correctly.
 - `agentdisk advise -p <dir>` — ways to need less space (pnpm/uv, duplicates, caches, agent settings).
-- `agentdisk plan -p <dir>` — saves a cleanup plan. Moves nothing.
+- `agentdisk plan -p <dir> [--free GB]` — saves a cleanup plan. Moves nothing. `--free 20` plans just enough for 20 GB.
 - `agentdisk plans [--json]` — read-only list of saved plans: id, size and whether each was applied.
   (`plans --prune` is not read-only: it deletes plan files, so leave it to the user.)
 - MCP: `agentdisk mcp` (stdio) offers the same read-only tools plus `agentdisk_plan`.
@@ -24,6 +25,7 @@ agentdisk reports disk space used by AI coding agents and dev projects, and make
 
 - Rust workspace, no external crates. `./scripts/check.sh` (or `.\scripts\check.ps1` on Windows) runs fmt, clippy, tests and a smoke test; all must pass.
 - Agent knowledge lives in `crates/agentdisk-core/adapters/*.toml`. To support a new agent, add a file there and to the `BUILTIN` list in `adapters.rs`.
+- `./scripts/test-install.sh` tests the install scripts against a release made from your local build.
 - Scanning must never write. Cleanup must stay plan → quarantine → purge.
 
 ## Commits and pull requests

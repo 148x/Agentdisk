@@ -39,7 +39,7 @@ document.getElementById('reset-report').addEventListener('click',()=>{
   document.getElementById('preview-plan').focus({preventScroll:true});
 });
 const setups={
-  download:{description:'Install the release binary first, then check it and scan your projects folder.',command:'agentdisk --version\nagentdisk scan -p ~/Projects'},
+  download:{description:'One command installs the checked release binary for your user, without root. Pick the line for your system.',command:'# Linux and macOS\ncurl -fsSL https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.sh | sh\n\n# Windows PowerShell\nirm https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.ps1 | iex\n\nagentdisk scan -p ~/Projects'},
   source:{description:'Build from source with Rust 1.82 or newer. On Windows, the checkout also includes scripts/install.ps1.',command:'git clone https://github.com/laaielichter/Agentdisk\ncd Agentdisk\ncargo install --locked --path crates/agentdisk-cli'},
   claude:{description:'Install the agentdisk binary first. Then add the marketplace and the Claude Code plugin.',command:'/plugin marketplace add laaielichter/agentdisk\n/plugin install agentdisk@agentdisk'},
   mcp:{description:'Install the binary first, then add this server to your client’s MCP configuration. The full guide covers Codex, VS Code and other clients.',command:JSON.stringify({mcpServers:{agentdisk:{command:'agentdisk',args:['mcp']}}},null,2)}
