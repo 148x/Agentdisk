@@ -317,7 +317,7 @@ pub fn render(e: &Explanation) -> String {
     }
     out.push('\n');
     out.push_str(&match &e.verdict {
-        Verdict::Cleanable(r) => format!("  Verdict: can be cleaned ({r}).\n  Use `agentdisk plan` to include it; nothing is removed by explain.\n"),
+        Verdict::Cleanable(r) => format!("  Verdict: can be cleaned ({r}).\n  Use `{} plan` to include it; nothing is removed by explain.\n", util::cmd()),
         Verdict::Keep(r) => format!("  Verdict: keep ({r}).\n"),
         Verdict::Unknown => "  Verdict: not managed by agentdisk.\n".into(),
     });

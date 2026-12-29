@@ -566,7 +566,8 @@ fn cmd_apply(rest: &[String]) -> Result<ExitCode, CliError> {
             )?;
         }
         outln!(
-            "Items are moved to quarantine, not deleted. `agentdisk restore {}` undoes it.",
+            "Items are moved to quarantine, not deleted. `{} restore {}` undoes it.",
+            agentdisk_core::util::cmd(),
             plan.id
         )?;
         if !human_confirms("moving these items to quarantine", &plan.code())? {
@@ -588,8 +589,9 @@ fn cmd_apply(rest: &[String]) -> Result<ExitCode, CliError> {
         }
     }
     if !dry && !out.moved.is_empty() {
+        let cmd = agentdisk_core::util::cmd();
         outln!(
-            "\nSpace is freed for good after `agentdisk purge` (items older than 7 days).\nUndo now: agentdisk restore {}",
+            "\nSpace is freed for good after `{cmd} purge` (items older than 7 days).\nUndo now: {cmd} restore {}",
             plan.id
         )?;
     }
@@ -608,9 +610,10 @@ fn cmd_restore(rest: &[String]) -> Result<ExitCode, CliError> {
     }
     let id = &a.pos[0];
     if id == "latest" {
-        return Err(CliError::Message(
-            "restore does not accept 'latest'; choose a plan ID from `agentdisk quarantine`".into(),
-        ));
+        return Err(CliError::Message(format!(
+            "restore does not accept 'latest'; choose a plan ID from `{} quarantine`",
+            agentdisk_core::util::cmd()
+        )));
     }
     cleanup::check_plan_id(id)?;
     let dry_run = a.has("dry-run");
@@ -666,7 +669,7 @@ fn cmd_purge(rest: &[String]) -> Result<ExitCode, CliError> {
         if refused.is_empty() {
             match a.one("plan") {
                 Some(plan) if quarantined == 0 => {
-                    outln!("Nothing in quarantine for plan '{plan}'. See the plans with: agentdisk quarantine")?;
+                    outln!("Nothing in quarantine for plan '{plan}'. See the plans with: {} quarantine", agentdisk_core::util::cmd())?;
                     return Ok(ExitCode::from(1));
                 }
                 Some(plan) => outln!("Plan {plan} has {quarantined} item(s) in quarantine, none older than {days} day(s). Use --older-than 0 to delete them now.")?,

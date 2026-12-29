@@ -1,5 +1,5 @@
 <p align="center"><a href="../README.md">English</a> | Español</p>
-<p align="center"><sub>Esta traducción corresponde a la versión 0.4.1 del README en inglés.</sub></p>
+<p align="center"><sub>Esta traducción corresponde a la versión 0.4.2 del README en inglés.</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk: despeja el desorden y conserva el trabajo." width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="Ícono de unidad de agentdisk"></p>
 <h1 align="center">agentdisk</h1>

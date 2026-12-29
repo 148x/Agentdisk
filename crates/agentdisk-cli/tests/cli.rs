@@ -29,6 +29,7 @@ fn bin(home: &PathBuf) -> Command {
         .env("AGENTDISK_HOME", home.join("agentdisk"))
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("CODEX_HOME")
+        .env_remove("AGENTDISK_NPX")
         .stdin(Stdio::null());
     c
 }
@@ -1121,6 +1122,24 @@ fn latest_plan_uses_file_time_within_the_same_day() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("agentdisk quarantine"), "{err}");
     fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn hints_name_npx_only_when_started_with_npx() {
+    let home = tmp("npxhint");
+    for (npx, want) in [
+        (None, "with: agentdisk plan"),
+        (Some("1"), "with: npx @laaielichter/agentdisk plan"),
+        (Some("rm -rf"), "with: agentdisk plan"),
+    ] {
+        let mut c = bin(&home);
+        c.arg("plans");
+        if let Some(v) = npx {
+            c.env("AGENTDISK_NPX", v);
+        }
+        let out = String::from_utf8(c.output().unwrap().stdout).unwrap();
+        assert!(out.contains(want), "{npx:?}: {out}");
+    }
 }
 
 #[test]

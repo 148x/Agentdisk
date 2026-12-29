@@ -2,6 +2,15 @@
 
 use std::path::Path;
 
+/// How the user types this program. The npm package sets `AGENTDISK_NPX=1` when it was started with npx:
+/// then there is no `agentdisk` command, and a hint like "agentdisk apply" would not work.
+pub fn cmd() -> &'static str {
+    match std::env::var_os("AGENTDISK_NPX") {
+        Some(v) if v == "1" => "npx @laaielichter/agentdisk",
+        _ => "agentdisk",
+    }
+}
+
 /// Render an aligned text table. Columns listed in `right` are right-aligned.
 pub fn table(headers: &[&str], rows: &[Vec<String>], right: &[usize]) -> String {
     let n = headers.len();

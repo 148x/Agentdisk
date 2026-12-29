@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.2
+
+- Started with `npx @laaielichter/agentdisk`, on the command line or as an MCP server, agentdisk now shows commands that work there: `npx @laaielichter/agentdisk apply <plan-id>` instead of `agentdisk apply <plan-id>`, which does not exist without an install.
+- When the Claude Code plugin finds no `agentdisk` program, it now also names the npm command that installs it.
+- New versions are listed in the [MCP Registry](https://registry.modelcontextprotocol.io) by themselves, as `io.github.laaielichter/agentdisk`.
+
 ## 0.4.1
 
 - agentdisk is on npm as `@laaielichter/agentdisk`: `npx @laaielichter/agentdisk scan` runs it without installing, and `npx -y @laaielichter/agentdisk mcp` starts the MCP server. The command is still `agentdisk`. npm does not accept the short name, because it looks too much like another package.
