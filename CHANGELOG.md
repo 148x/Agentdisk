@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0
+
 ### For agents
 
 - New: `agentdisk fit [repo] --worktrees N --need GB` (MCP tool `agentdisk_fit`) says if new worktrees, a big install or a build still fit, how many worktrees there is room for and how much to free first. It counts the checkout plus the dependency and build folders the repository has now. Exit code 0 it fits, 1 it does not.
@@ -29,7 +31,7 @@
 - Worktrees one folder deeper, like Codex's `~/.codex/worktrees/<id>/<repo>`, were counted twice, once as an orphan. They are now listed once.
 - Safety: when agentdisk was started from a git hook, `GIT_DIR` and similar variables could make its git checks look at another repository. It now ignores them.
 
-### Also new
+### Also in this release
 
 - `apply <id> --only 1,3` and `--skip 2` move only the chosen items of a plan. `plan` shows an item number column and `plan --json` a `number` field; quarantine entries keep the item's original plan position, so the rest of a plan can be applied later. Unknown numbers, and `--only` together with `--skip`, exit 2 before anything is checked or moved, and so does a selection that would also move an excluded item inside a selected folder. Thanks to @ViktorBystrov72! (#16, #88)
 - `restore <id> --dry-run` and `--json`: the preview checks every quarantined item with the same checks the real restore uses and writes nothing; `--json` lists each item as `restored`, `would_restore` or `skipped` with the reason. Without the flags nothing changes. Thanks to @ViktorBystrov72! (#24, #93)
