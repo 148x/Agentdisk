@@ -1,0 +1,31 @@
+id = "hermes"
+name = "Hermes Agent"
+vendor = "Nous Research"
+docs = ["https://hermes-agent.nousresearch.com/docs"]
+policy = "No documented cleanup."
+processes = ["hermes", "hermes.exe"]
+verified = "unverified"
+
+[[path]]
+id = "sessions"
+path = "{env:HERMES_HOME|home/.hermes}/sessions"
+class = "user-data"
+documented = false
+
+[[path]]
+id = "memories"
+path = "{env:HERMES_HOME|home/.hermes}/memories"
+class = "protected"
+documented = false
+
+[[path]]
+id = "skills"
+path = "{env:HERMES_HOME|home/.hermes}/skills"
+class = "protected"
+documented = false
+
+[[path]]
+id = "logs"
+path = "{env:HERMES_HOME|home/.hermes}/logs"
+class = "user-data"
+documented = false

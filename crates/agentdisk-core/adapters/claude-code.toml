@@ -7,9 +7,9 @@ docs = [
   "https://code.claude.com/docs/en/data-usage",
 ]
 policy = "Deletes transcripts older than cleanupPeriodDays (default 30). Clean subagent worktrees are swept; --worktree and 'claude -p --worktree' worktrees are kept."
-cleanup = "claude project purge --dry-run"
+cleanup = "claude purge --dry-run (before 2.1.288: claude project purge --dry-run)"
 processes = ["claude", "claude.exe"]
-verified = "2026-10 from docs"
+verified = "2026-12 from docs"
 
 [[path]]
 id = "transcripts"
@@ -36,6 +36,74 @@ id = "shell-snapshots"
 path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/shell-snapshots"
 class = "regenerable"
 documented = true
+
+[[path]]
+id = "plans"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/plans"
+class = "user-data"
+documented = true
+
+[[path]]
+id = "tasks"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/tasks"
+class = "user-data"
+documented = true
+note = "Task lists, also of running sessions."
+
+[[path]]
+id = "paste-cache"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/paste-cache"
+class = "user-data"
+documented = true
+note = "Text you pasted; recalled prompts refer to it."
+
+[[path]]
+id = "uploads"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/uploads"
+class = "user-data"
+documented = true
+
+[[path]]
+id = "usage-data"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/usage-data"
+class = "user-data"
+documented = true
+note = "Reports made by /insights."
+
+[[path]]
+id = "backups"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/backups"
+class = "protected"
+documented = true
+note = "Earlier versions of ~/.claude.json."
+
+[[path]]
+id = "image-cache"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/image-cache"
+class = "regenerable"
+documented = true
+note = "Legacy folder; current versions do not write to it."
+
+[[path]]
+id = "todos"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/todos"
+class = "regenerable"
+documented = true
+note = "Legacy folder; current versions do not write to it."
+
+[[path]]
+id = "statsig"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/statsig"
+class = "regenerable"
+documented = true
+note = "Legacy folder; current versions do not write to it."
+
+[[path]]
+id = "logs"
+path = "{env:CLAUDE_CONFIG_DIR|home/.claude}/logs"
+class = "regenerable"
+documented = true
+note = "Legacy folder; current versions do not write to it."
 
 [[path]]
 id = "plugins"

@@ -3,11 +3,14 @@
 <h1 align="center">agentdisk</h1>
 <p align="center">English | <a href="docs/README.es.md">Español</a></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">Website</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">Get agentdisk</a> · <a href="docs/clients.md">Connect your agent</a></p>
-<p align="center"><b>The honest disk report for AI coding agents: what Claude Code, Cursor, Codex and friends left on your disk, and a cleanup you can undo.</b></p>
+<p align="center"><b>Disk cleanup for AI coding agents, with undo. See what Claude Code, Cursor, Codex and 31 more left on your disk,<br>check if the next worktrees still fit, and get your space back without losing work.</b></p>
 <p align="center">
+  <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="LICENSE"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
-  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2">
+  <a href="docs/clients.md"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
+  <a href="#supported-agents-and-tools"><img alt="34 agents and tools" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -20,6 +23,8 @@ transcripts and duplicate `node_modules`, `.venv`, `target/` and `.godot/` folde
 agents leave behind. It shows what is *really* reclaimable and cleans up only what is safe, with undo.
 
 ## Quickstart
+
+[Install it with one command](#install), then:
 
 ```sh
 agentdisk scan -p ~/Projects
@@ -36,6 +41,26 @@ agentdisk apply <plan-id>        # you type a code; items move to quarantine
 agentdisk restore <plan-id>      # changed your mind? everything goes back
 ```
 
+### Let your agent ask first
+
+With the [MCP server](#use-it-from-your-agent-mcp-server) connected, an agent can check before it fills the disk:
+
+```text
+You     Start 40 agents on this repo, each in its own worktree.
+
+Agent   agentdisk_fit { "path": ".", "worktrees": 40 }
+
+        agentdisk fit: NO, it does not fit
+          One worktree:  1.42 GiB (28.62 MiB files, 1.40 GiB dependencies and build output)
+          Needed:        57.00 GiB for 40 worktree(s)
+          Room for:      26 worktree(s)
+        Free 19.69 GiB first: agentdisk plan -p <projects folder> --free 20
+
+Agent   There is room for 26 now. I can prepare a plan that frees 20 GB. You approve it in your terminal.
+```
+
+<sub>An example conversation; the numbers come from a sample repository and the output is shortened.</sub>
+
 ### Try it on sample data
 
 From a checkout on macOS or Linux, run [`./scripts/sample-projects.sh`](scripts/sample-projects.sh)
@@ -44,17 +69,42 @@ making a plan, and trying apply and restore in your terminal. The sample include
 Node and Rust builds, a recent build, and two worktrees. Use the printed `explain` command
 to see why the worktree containing a sample `.env` is kept.
 
+Need room for something specific? Ask for exactly that:
+
+```sh
+agentdisk fit ~/Projects/app --worktrees 5   # will five more worktrees fit?
+agentdisk plan -p ~/Projects --free 20       # plan just enough to free 20 GB, cheapest to rebuild first
+```
+
 ## Why agentdisk?
 
 - **See the real cost of parallel agents.** Every agent worktree gets its own `node_modules`, `.venv`, `target/` or `.godot/`. agentdisk puts them in one table, per agent.
 - **Trust the numbers.** Hardlinked files (pnpm, uv) are counted once, and "reclaimable" only counts bytes that actually come back.
+- **Know before you start.** `fit` tells an agent if new worktrees or a big build still fit, before the disk fills up halfway.
 - **Clean up without losing work.** Worktrees with uncommitted files, a `.env`, a lock from a running agent, or commits on no branch are never touched. Transcripts and memories are never planned.
 - **Undo anything.** Cleanup moves items to quarantine first; deletion is a separate, later step.
 - **Keep the human in charge.** Only a person at a terminal can apply a plan. AI agents can scan, explain and plan, nothing more.
 
 ## Install
 
-Download a prebuilt binary for Windows, macOS or Linux from the
+Linux and macOS, also on servers, in containers and on ARM:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.ps1 | iex
+```
+
+The script downloads one binary from the latest release, checks its SHA-256 and installs it for your user only
+(`~/.local/bin`, or `%LOCALAPPDATA%\Programs\agentdisk`). It needs no root and no Rust. The top of
+[install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1) lists the settings for another folder,
+version or mirror.
+
+By hand: take the archive for your system from the
 [Releases page](https://github.com/laaielichter/agentdisk/releases/latest), unpack it and put
 `agentdisk` on your `PATH`. `SHA256SUMS.txt` lists the checksums.
 
@@ -66,19 +116,20 @@ cd agentdisk
 cargo install --locked --path crates/agentdisk-cli
 ```
 
-On Windows you can run `.\scripts\install.ps1` instead. Check it works: `agentdisk --version`
+In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works: `agentdisk --version`
 
 ## Commands
 
 | Command | What it does | Changes disk? |
 |---|---|---|
-| `scan [-p dir] [--full-paths] [--compare file]` | Agent and tool data, worktrees, build folders, and changes since a saved scan | No |
+| `scan [-p dir] [--top N] [--min-mb N] [--full-paths] [--compare file]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows | No |
 | `explain <dir>` | What a folder is, who made it, may it be cleaned, and why | No |
 | `size <dir>` | Size, size on disk, freed if deleted | No |
 | `advise [-p dir]` | Shared stores (pnpm, uv), duplicates, caches, Docker/WSL disks, agent settings | No |
-| `check` | Fast warning when space is low or worktrees pile up (for hooks) | No |
+| `fit [repo] [--worktrees N] [--need GB] [--at dir]` | Will new worktrees, a big install or a build still fit? Exit code 0 yes, 1 no | No |
+| `check [--path dir]` | Fast warning when space is low, on the home drive and the drive you work on, or when worktrees pile up (for hooks) | No |
 | `adapters` | Which agents and tools are known, and found here | No |
-| `plan [-p dir] [--full-paths]` | Saves a cleanup plan | Writes a plan file |
+| `plan [-p dir] [--free GB] [--full-paths]` | Saves a cleanup plan; with `--free` just enough for that much space | Writes a plan file |
 | `plans` | Saved plans, newest first, with size and whether they were applied | No |
 | `plans --prune [--older-than DAYS] [--dry-run]` | Removes saved plan files nobody needs: empty, restored and purged plans, and never-applied plans older than 30 days (or DAYS). Never an applied plan. `--dry-run` only lists them | Deletes plan files |
 | `apply <id>` | Moves plan items to quarantine (asks for a code). Use `--only 1,3` or `--skip 2` with the item numbers from the plan | Moves files |
@@ -127,8 +178,9 @@ Branches are always kept. Quarantine sits on the same drive, so `apply` is insta
 ## Use it from your agent (MCP server)
 
 `agentdisk mcp` offers read-only tools (`agentdisk_scan`, `agentdisk_explain`, `agentdisk_size`,
-`agentdisk_advise`, `agentdisk_check`, `agentdisk_quarantine`) plus `agentdisk_plan`. There is no
-tool to move or delete files.
+`agentdisk_advise`, `agentdisk_fit`, `agentdisk_check`, `agentdisk_quarantine`) plus `agentdisk_plan`. There is no
+tool to move or delete files. Answers are short by default (the 20 biggest rows), and `json: true` gives the same
+JSON as the command line.
 
 **Claude Code plugin** (MCP server + skill + a disk check when a session starts):
 
@@ -145,9 +197,10 @@ the `agentdisk` binary, so [install it](#install) first.
 
 ## Supported agents and tools
 
-Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Cline · Roo Code · Windsurf ·
-Kiro · OpenCode · Amp · Aider · Zed · pi · Ollama · LM Studio · Hugging Face cache · Godot editor ·
-ReversePort · Playwright
+Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
+Hugging Face cache · Godot editor · Playwright · ReversePort
 
 Each one is a small TOML file. Missing one, or a path changed? [Add an adapter](docs/adapters.md).
 
@@ -155,11 +208,13 @@ Each one is a small TOML file. Missing one, or a path changed? [Add an adapter](
 
 | | agentdisk | Disk analyzers (WizTree, dua, WinDirStat) | Build cleaners (kondo, npkill) | Agents' own cleanup |
 |---|---|---|---|---|
-| Knows which agent made a folder | Yes, 20 agents and tools | No | No | Only its own |
+| Knows which agent made a folder | Yes, 34 agents and tools | No | No | Only its own |
 | Knows what is safe to delete | Yes, with git checks | No | Build folders only | Its own data |
 | Counts hardlinked bytes once | Yes | Some do | No | — |
 | Undo | Quarantine + restore | No | No | Varies |
-| Usable by AI agents | MCP server (read-only + plan) | No | No | — |
+| Says if new worktrees or a build will fit | Yes, `fit` | No | No | No |
+| Plans just enough for the space you need | Yes, `plan --free` | No | No | No |
+| Usable by AI agents | MCP server (read-only + plan), JSON | Some have JSON | Some have JSON | — |
 | What it does not do | No GUI; does not count copy-on-write clones as shared yet | | | |
 
 ## Why not just compress?
@@ -207,7 +262,7 @@ Adapters for more agents are the most welcome help. See [CONTRIBUTING.md](CONTRI
 
 If agentdisk is useful to you, a ⭐ on [GitHub](https://github.com/laaielichter/Agentdisk) helps other people find it.
 
-Thanks to everyone who has contributed: [@ViktorBystrov72](https://github.com/ViktorBystrov72), [@ariktadas144](https://github.com/ariktadas144) and [@dannyward630](https://github.com/dannyward630).
+Thanks to everyone who has contributed: [@ViktorBystrov72](https://github.com/ViktorBystrov72), [@dannyward630](https://github.com/dannyward630), [@ariktadas144](https://github.com/ariktadas144), [@Golden007-prog](https://github.com/Golden007-prog) and [@Beehtrix](https://github.com/Beehtrix).
 
 ## License
 

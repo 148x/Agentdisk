@@ -20,91 +20,204 @@ pub struct Advice {
     pub commands: Vec<String>,
 }
 
-struct Cache {
-    name: &'static str,
-    path: PathBuf,
-    cleanup: &'static str,
+/// A package or build cache that a tool shares between projects.
+pub struct Cache {
+    pub name: &'static str,
+    pub path: PathBuf,
+    /// The tool's own cleanup command, or what to do.
+    pub cleanup: &'static str,
 }
 
-fn known_caches() -> Vec<Cache> {
+/// Shared caches at their documented default places, honoring the variables
+/// that move them. They are advice only: each tool knows best what it still needs.
+pub fn known_caches() -> Vec<Cache> {
     let h = paths::home();
-    let win = cfg!(windows);
-    let mac = cfg!(target_os = "macos");
     let local = paths::localappdata();
     let env = |v: &str| {
         std::env::var_os(v)
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
     };
-    vec![
-        Cache {
-            name: "npm cache",
-            path: env("npm_config_cache").unwrap_or_else(|| {
-                if win {
+    // The usual cache place per system: %LOCALAPPDATA%, ~/Library/Caches, ~/.cache.
+    let cache_dir = |win: &str, mac: &str, linux: &str| {
+        if cfg!(windows) {
+            local.join(win)
+        } else if cfg!(target_os = "macos") {
+            h.join("Library/Caches").join(mac)
+        } else {
+            paths::xdg_cache().join(linux)
+        }
+    };
+    let cargo = env("CARGO_HOME").unwrap_or_else(|| h.join(".cargo"));
+    let cache = |name, path, cleanup| Cache {
+        name,
+        path,
+        cleanup,
+    };
+    let mut all = vec![
+        cache(
+            "npm cache",
+            env("npm_config_cache").unwrap_or_else(|| {
+                if cfg!(windows) {
                     local.join("npm-cache")
                 } else {
                     h.join(".npm")
                 }
             }),
-            cleanup: "npm cache clean --force",
-        },
-        Cache {
-            name: "pnpm store",
-            path: pnpm_store(),
-            cleanup: "pnpm store prune",
-        },
-        Cache {
-            name: "uv cache",
-            path: uv_cache(),
-            cleanup: "uv cache prune",
-        },
-        Cache {
-            name: "pip cache",
-            path: env("PIP_CACHE_DIR").unwrap_or_else(|| {
-                if win {
-                    local.join("pip").join("cache")
-                } else if mac {
-                    h.join("Library/Caches/pip")
-                } else {
-                    paths::xdg_cache().join("pip")
-                }
+            "npm cache clean --force",
+        ),
+        cache("pnpm store", pnpm_store(), "pnpm store prune"),
+        cache(
+            "Yarn cache",
+            env("YARN_CACHE_FOLDER").unwrap_or_else(|| cache_dir("Yarn/Cache", "Yarn", "yarn")),
+            "yarn cache clean",
+        ),
+        cache(
+            "Bun cache",
+            env("BUN_INSTALL_CACHE_DIR").unwrap_or_else(|| {
+                env("BUN_INSTALL")
+                    .unwrap_or_else(|| h.join(".bun"))
+                    .join("install/cache")
             }),
-            cleanup: "pip cache purge",
-        },
-        Cache {
-            name: "Cargo registry",
-            path: env("CARGO_HOME")
-                .unwrap_or_else(|| h.join(".cargo"))
-                .join("registry"),
-            cleanup: "automatic since Rust 1.88 (unused downloads are removed after 3 months)",
-        },
-        Cache {
-            name: "Go module cache",
-            path: env("GOMODCACHE").unwrap_or_else(|| {
+            "bun pm cache rm",
+        ),
+        cache(
+            "Deno cache",
+            env("DENO_DIR").unwrap_or_else(|| cache_dir("deno", "deno", "deno")),
+            "deno clean",
+        ),
+        cache("uv cache", uv_cache(), "uv cache prune"),
+        cache(
+            "pip cache",
+            env("PIP_CACHE_DIR").unwrap_or_else(|| cache_dir("pip/cache", "pip", "pip")),
+            "pip cache purge",
+        ),
+        cache(
+            "Poetry cache",
+            env("POETRY_CACHE_DIR")
+                .unwrap_or_else(|| cache_dir("pypoetry/Cache", "pypoetry", "pypoetry")),
+            "poetry cache clear PyPI --all",
+        ),
+        cache(
+            "Cargo registry",
+            cargo.join("registry"),
+            "automatic since Rust 1.88 (unused downloads are removed after 3 months)",
+        ),
+        cache(
+            "Cargo git checkouts",
+            cargo.join("git"),
+            "automatic since Rust 1.88 (unused checkouts are removed after 3 months)",
+        ),
+        cache(
+            "Rust toolchains",
+            env("RUSTUP_HOME")
+                .unwrap_or_else(|| h.join(".rustup"))
+                .join("toolchains"),
+            "rustup toolchain list, then rustup toolchain uninstall <name>",
+        ),
+        cache(
+            "sccache",
+            env("SCCACHE_DIR")
+                .unwrap_or_else(|| cache_dir("Mozilla/sccache", "Mozilla.sccache", "sccache")),
+            "set SCCACHE_CACHE_SIZE to a lower limit (default 10 GB)",
+        ),
+        cache(
+            "Go module cache",
+            env("GOMODCACHE").unwrap_or_else(|| {
                 env("GOPATH")
                     .unwrap_or_else(|| h.join("go"))
                     .join("pkg/mod")
             }),
-            cleanup: "go clean -modcache",
-        },
-        Cache {
-            name: "Gradle caches",
-            path: env("GRADLE_USER_HOME")
+            "go clean -modcache",
+        ),
+        cache(
+            "Go build cache",
+            env("GOCACHE").unwrap_or_else(|| cache_dir("go-build", "go-build", "go-build")),
+            "go clean -cache",
+        ),
+        cache(
+            "Gradle caches",
+            env("GRADLE_USER_HOME")
                 .unwrap_or_else(|| h.join(".gradle"))
                 .join("caches"),
-            cleanup: "delete ~/.gradle/caches while no Gradle daemon runs (gradle --stop)",
-        },
-        Cache {
-            name: "Maven repository",
-            path: h.join(".m2/repository"),
-            cleanup: "re-downloads on next build; delete old versions only",
-        },
-        Cache {
-            name: "NuGet packages",
-            path: env("NUGET_PACKAGES").unwrap_or_else(|| h.join(".nuget/packages")),
-            cleanup: "dotnet nuget locals all --clear",
-        },
-    ]
+            "delete ~/.gradle/caches while no Gradle daemon runs (gradle --stop)",
+        ),
+        cache(
+            "Maven repository",
+            h.join(".m2/repository"),
+            "re-downloads on next build; delete old versions only",
+        ),
+        cache(
+            "NuGet packages",
+            env("NUGET_PACKAGES").unwrap_or_else(|| h.join(".nuget/packages")),
+            "dotnet nuget locals all --clear",
+        ),
+        cache(
+            "Dart and Flutter packages",
+            env("PUB_CACHE").unwrap_or_else(|| {
+                if cfg!(windows) {
+                    local.join("Pub/Cache")
+                } else {
+                    h.join(".pub-cache")
+                }
+            }),
+            "dart pub cache clean",
+        ),
+        cache(
+            "Android emulators",
+            env("ANDROID_AVD_HOME").unwrap_or_else(|| h.join(".android/avd")),
+            "avdmanager list avd, then avdmanager delete avd -n <name>",
+        ),
+        cache(
+            "Puppeteer browsers",
+            env("PUPPETEER_CACHE_DIR").unwrap_or_else(|| h.join(".cache/puppeteer")),
+            "npx puppeteer browsers clear",
+        ),
+        cache(
+            "Cypress versions",
+            env("CYPRESS_CACHE_FOLDER")
+                .unwrap_or_else(|| cache_dir("Cypress/Cache", "Cypress", "Cypress")),
+            "npx cypress cache prune",
+        ),
+        cache(
+            "PyTorch downloads",
+            env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
+            "delete model files you no longer use; torch downloads them again",
+        ),
+    ];
+    if !cfg!(windows) {
+        all.push(cache(
+            "Homebrew downloads",
+            env("HOMEBREW_CACHE").unwrap_or_else(|| cache_dir("", "Homebrew", "Homebrew")),
+            "brew cleanup -s",
+        ));
+    }
+    if cfg!(target_os = "macos") {
+        let xcode = h.join("Library/Developer");
+        all.extend([
+            cache(
+                "CocoaPods cache",
+                h.join("Library/Caches/CocoaPods"),
+                "pod cache clean --all",
+            ),
+            cache(
+                "Xcode DerivedData",
+                xcode.join("Xcode/DerivedData"),
+                "quit Xcode, then delete the folder; Xcode rebuilds it",
+            ),
+            cache(
+                "Xcode device support",
+                xcode.join("Xcode/iOS DeviceSupport"),
+                "delete the iOS versions you no longer test on; Xcode copies them again",
+            ),
+            cache(
+                "iOS simulators",
+                xcode.join("CoreSimulator/Devices"),
+                "xcrun simctl delete unavailable",
+            ),
+        ]);
+    }
+    all
 }
 
 /// Docker Desktop and WSL virtual disk files that exist on this machine.

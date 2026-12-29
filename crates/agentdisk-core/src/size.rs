@@ -12,6 +12,7 @@
 //! Known limit: copy-on-write clones (ReFS block cloning, APFS clones,
 //! Btrfs reflinks) still count as separate allocations.
 
+use crate::json::Value;
 use crate::sys::{self, FileId};
 use std::collections::HashMap;
 use std::fs;
@@ -277,6 +278,24 @@ fn unix_multi_link(_meta: &fs::Metadata) -> bool {
 }
 
 /// Human-readable binary size, e.g. `1.50 GiB`.
+/// The `size --json` object for one folder.
+pub fn to_json(path: &str, t: &Totals) -> Value {
+    Value::obj(vec![
+        ("schema_version", 1u64.into()),
+        ("path", path.into()),
+        ("files", t.files.into()),
+        ("dirs", t.dirs.into()),
+        ("logical_bytes", t.logical_bytes.into()),
+        ("allocated_bytes", t.allocated_bytes.into()),
+        ("reclaimable_bytes", t.reclaimable_bytes.into()),
+        ("hardlinked_files", t.hardlinked_files.into()),
+        ("links_skipped", t.links_skipped.into()),
+        ("errors", t.errors.into()),
+        ("newest_mtime", t.newest_mtime.into()),
+    ])
+}
+
+/// `1.50 GiB` and the like, for people.
 pub fn human(bytes: u64) -> String {
     const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
     if bytes < 1024 {

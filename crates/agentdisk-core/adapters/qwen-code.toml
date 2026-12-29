@@ -1,0 +1,41 @@
+id = "qwen-code"
+name = "Qwen Code"
+vendor = "Alibaba"
+docs = [
+  "https://qwenlm.github.io/qwen-code-docs/en/users/features/worktree/",
+  "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/",
+]
+policy = "general.cleanupPeriodDays (default 30) removes file history and debug logs. Clean agent-<id> worktrees older than 30 days are removed at start; worktrees you named are kept."
+processes = ["qwen", "qwen.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "worktrees"
+path = "{repo}/.qwen/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/.qwen/worktrees/"
+documented = true
+note = "Found while scanning project folders."
+
+[[path]]
+id = "arena-worktrees"
+path = "{home}/.qwen/arena/*"
+kind = "worktree"
+class = "user-data"
+marker = "/.qwen/arena/"
+documented = true
+
+[[path]]
+id = "sessions"
+path = "{home}/.qwen/projects"
+class = "user-data"
+documented = false
+note = "Chat transcripts (may contain secrets)."
+
+[[path]]
+id = "file-history"
+path = "{home}/.qwen/file-history"
+class = "user-data"
+documented = true
+note = "Backups used by /rewind."

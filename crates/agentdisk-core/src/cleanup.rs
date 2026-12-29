@@ -86,6 +86,19 @@ pub struct Plan {
     pub skipped: Vec<Skipped>,
     pub hints: Vec<String>,
     pub warnings: Vec<String>,
+    /// Set when the plan was made to free a given amount.
+    pub goal: Option<Goal>,
+}
+
+/// `plan --free`: how much space was asked for, and where.
+#[derive(Debug, Clone)]
+pub struct Goal {
+    pub bytes: u64,
+    /// A folder on the drive that needs the space.
+    pub at: PathBuf,
+    /// Already in quarantine on that drive: `purge` frees it without
+    /// touching anything else.
+    pub quarantined: u64,
 }
 
 impl Plan {
@@ -167,6 +180,12 @@ pub struct PlanOptions {
     pub worktrees: bool,
     pub build: bool,
     pub agent_caches: bool,
+    /// Plan only as much as is needed to free this many bytes, the cheapest
+    /// to rebuild first.
+    pub free_bytes: Option<u64>,
+    /// The drive that needs the space, given by a folder on it. The first
+    /// projects folder, or the home folder, when `None`.
+    pub free_at: Option<PathBuf>,
 }
 
 impl Default for PlanOptions {
@@ -178,8 +197,95 @@ impl Default for PlanOptions {
             worktrees: true,
             build: true,
             agent_caches: true,
+            free_bytes: None,
+            free_at: None,
         }
     }
+}
+
+/// What it costs to get an item back, lowest first: caches that fill again by
+/// themselves, then output that a command rebuilds, then worktrees, then the
+/// slow reimports of game engines.
+fn rebuild_cost(item: &PlanItem) -> u8 {
+    match item.kind {
+        ItemKind::AgentCache => 0,
+        ItemKind::Worktree => 2,
+        ItemKind::Build => match projects::rule_for(&item.path) {
+            Some(r) if r.editor.is_some() => 3,
+            Some(r) if r.rebuild == "automatic" => 0,
+            _ => 1,
+        },
+    }
+}
+
+/// Indices of the items to keep in a plan that must free `goal` bytes, given
+/// (cost, bytes) per item. Cheap items go first and big ones before small ones;
+/// then every item that turned out not to be needed is dropped, dearest first.
+fn choose_for_goal(items: &[(u8, u64)], goal: u64) -> HashSet<usize> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| (items[i].0, std::cmp::Reverse(items[i].1)));
+    let (mut sum, mut chosen) = (0u64, Vec::new());
+    for i in order {
+        if sum >= goal {
+            break;
+        }
+        sum = sum.saturating_add(items[i].1);
+        chosen.push(i);
+    }
+    chosen.sort_by_key(|&i| std::cmp::Reverse(items[i]));
+    chosen.retain(|&i| {
+        let needed = sum - items[i].1 < goal;
+        if !needed {
+            sum -= items[i].1;
+        }
+        needed
+    });
+    chosen.into_iter().collect()
+}
+
+/// Leave out what the goal does not need, with the reason.
+fn limit_to_goal(items: Vec<PlanItem>, skipped: &mut Vec<Skipped>, goal: &Goal) -> Vec<PlanItem> {
+    let drive = sys::volume_of(&goal.at);
+    let (here, elsewhere): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|i| drive.is_none() || sys::volume_of(&i.path) == drive);
+    let costs: Vec<(u8, u64)> = here.iter().map(|i| (rebuild_cost(i), i.bytes)).collect();
+    let chosen = choose_for_goal(&costs, goal.bytes);
+    let mut leave_out = |i: PlanItem, why: String| {
+        skipped.push(Skipped {
+            path: i.path,
+            label: i.label,
+            reason: why,
+            bytes: i.bytes,
+        })
+    };
+    for i in elsewhere {
+        leave_out(i, format!("on another drive than {}", display(&goal.at)));
+    }
+    let mut kept = Vec::new();
+    for (n, i) in here.into_iter().enumerate() {
+        if chosen.contains(&n) {
+            kept.push(i);
+        } else {
+            leave_out(
+                i,
+                format!("safe, but not needed to free {}", human(goal.bytes)),
+            );
+        }
+    }
+    kept
+}
+
+/// Bytes that wait in quarantine on the drive of `at`.
+fn quarantined_on(at: &Path) -> u64 {
+    let drive = sys::volume_of(at);
+    quarantined_plans()
+        .iter()
+        .flat_map(|id| read_journal(id))
+        .filter(|e| e.state == "quarantined" && e.quarantine.exists())
+        .filter(|e| sys::volume_of(&e.quarantine) == drive)
+        .map(|e| e.bytes)
+        .sum()
 }
 
 /// Ignored entries that may be lost with a worktree: build output only.
@@ -594,6 +700,23 @@ pub fn make_plan(report: &Report, opts: &PlanOptions) -> Plan {
     hints.sort();
     hints.dedup();
 
+    let goal = opts.free_bytes.map(|bytes| {
+        let at = opts
+            .free_at
+            .clone()
+            .or_else(|| report.projects.first().cloned())
+            .unwrap_or_else(paths::home);
+        let at = std::path::absolute(&at).unwrap_or(at);
+        Goal {
+            bytes,
+            quarantined: quarantined_on(&at),
+            at,
+        }
+    });
+    if let Some(goal) = &goal {
+        items = limit_to_goal(items, &mut skipped, goal);
+    }
+
     items.sort_by_key(|i| std::cmp::Reverse(i.bytes));
     skipped.sort_by_key(|s| std::cmp::Reverse(s.bytes));
     Plan {
@@ -603,6 +726,7 @@ pub fn make_plan(report: &Report, opts: &PlanOptions) -> Plan {
         skipped,
         hints,
         warnings: report.warnings.clone(),
+        goal,
     }
 }
 
@@ -657,7 +781,7 @@ pub fn plan_to_json(p: &Plan) -> Value {
             ])
         })
         .collect::<Vec<_>>();
-    Value::obj(vec![
+    let mut fields = vec![
         ("schema_version", 1u64.into()),
         ("id", p.id.as_str().into()),
         ("created", p.created.into()),
@@ -680,7 +804,20 @@ pub fn plan_to_json(p: &Plan) -> Value {
                 .collect::<Vec<_>>()
                 .into(),
         ),
-    ])
+    ];
+    if let Some(g) = &p.goal {
+        fields.push((
+            "goal",
+            Value::obj(vec![
+                ("bytes", g.bytes.into()),
+                ("at", display(&g.at).into()),
+                ("reached", (p.total() >= g.bytes).into()),
+                ("short_bytes", g.bytes.saturating_sub(p.total()).into()),
+                ("quarantined_bytes", g.quarantined.into()),
+            ]),
+        ));
+    }
+    Value::obj(fields)
 }
 
 fn plan_from_json(v: &Value) -> Result<Plan, String> {
@@ -713,6 +850,7 @@ fn plan_from_json(v: &Value) -> Result<Plan, String> {
             .filter_map(Value::as_str)
             .map(str::to_string)
             .collect(),
+        goal: None,
     })
 }
 
@@ -1020,6 +1158,38 @@ pub fn render_plan(p: &Plan, path: Option<&Path>) -> String {
 pub fn render_plan_with_paths(p: &Plan, path: Option<&Path>, full_paths: bool) -> String {
     let mut out = format!("agentdisk plan {}\n", p.id);
     out.push_str("This is only a plan. Nothing was moved or deleted.\n\n");
+    if let Some(g) = &p.goal {
+        out.push_str(&format!(
+            "GOAL: free {} at {}\n",
+            human(g.bytes),
+            display(&g.at)
+        ));
+        out.push_str(&if p.total() >= g.bytes {
+            format!(
+                "  Reached with the items that are cheapest to rebuild: {}.\n",
+                human(p.total())
+            )
+        } else {
+            format!(
+                "  Not reached: only {} is safe to clean, {} short. See SKIPPED and `agentdisk advise`.\n",
+                human(p.total()),
+                human(g.bytes - p.total())
+            )
+        });
+        if !p.items.is_empty() {
+            out.push_str(&format!(
+                "  Quarantine is on the same drive, so the space comes back after `agentdisk purge --plan {} --older-than 0`.\n",
+                p.id
+            ));
+        }
+        if g.quarantined > 0 {
+            out.push_str(&format!(
+                "  Earlier cleanups still hold {} in quarantine; `agentdisk purge` frees that first.\n",
+                human(g.quarantined)
+            ));
+        }
+        out.push('\n');
+    }
     if p.items.is_empty() {
         out.push_str(if p.warnings.is_empty() {
             "Nothing is safe to clean right now.\n"
@@ -1980,6 +2150,24 @@ class = "regenerable"
     }
 
     #[test]
+    fn goal_takes_cheap_items_first_and_drops_what_is_not_needed() {
+        let pick = |items: &[(u8, u64)], goal| {
+            let mut v: Vec<usize> = choose_for_goal(items, goal).into_iter().collect();
+            v.sort_unstable();
+            v
+        };
+        // A cache is preferred over a bigger engine import.
+        assert_eq!(pick(&[(3, 100), (0, 10)], 10), [1]);
+        // The small cache is not needed once the build folder is in.
+        assert_eq!(pick(&[(0, 5), (1, 50)], 40), [1]);
+        assert_eq!(pick(&[(0, 5), (1, 50), (1, 50)], 55), [0, 1]);
+        // Not reachable: everything that helps.
+        assert_eq!(pick(&[(0, 5), (2, 7)], 100), [0, 1]);
+        assert!(pick(&[(0, 5)], 0).is_empty());
+        assert!(pick(&[], 5).is_empty());
+    }
+
+    #[test]
     fn plan_code_is_last_six() {
         let p = Plan {
             id: "20261018-a1b2c3".into(),
@@ -1988,6 +2176,7 @@ class = "regenerable"
             skipped: vec![],
             hints: vec![],
             warnings: vec![],
+            goal: None,
         };
         assert_eq!(p.code(), "a1b2c3");
     }

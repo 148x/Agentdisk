@@ -13,6 +13,17 @@ fn cmd(dir: &Path, args: &[&str]) -> Command {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
+    // Set inside git hooks. They win over `-C`, so every check would silently
+    // look at the wrong repository.
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_PREFIX",
+    ] {
+        c.env_remove(var);
+    }
     c
 }
 

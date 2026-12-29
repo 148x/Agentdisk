@@ -30,5 +30,23 @@ agentdisk recognizes a folder only when at least one of its marker files is next
 | `obj` | .NET | `*.csproj`, `*.fsproj`, `*.vbproj` | — | `dotnet build` |
 | `.zig-cache` | Zig | `build.zig` | — | `zig build` |
 | `zig-out` | Zig | `build.zig` | — | `zig build` |
+| `.nox` | Python | `noxfile.py` | — | `nox` |
+| `.pixi` | Python | `pixi.toml` | — | `pixi install` |
+| `.pnpm-store` | Node | `package.json` | — | `pnpm install` |
+| `.output` | Node build | `package.json` | — | `nuxt / nitro build` |
+| `.docusaurus` | Node build | `package.json` | — | automatic |
+| `.nx` | Node build | `nx.json` | — | automatic |
+| `cdk.out` | AWS CDK | `cdk.json` | — | `cdk synth` |
+| `.build` | Swift | `Package.swift` | — | `swift build` |
+| `DerivedData` | Xcode | `*.xcodeproj`, `*.xcworkspace`, `Package.swift` | — | `xcodebuild` |
+| `Pods` | CocoaPods | `Podfile` | — | `pod install` |
+| `.cxx` | Android | `build.gradle`, `build.gradle.kts` | — | `gradle build` |
+| `build` | CMake | `build/CMakeCache.txt` | — | `cmake -B build && cmake --build build` |
+| `cmake-build-debug` | CMake | `CMakeLists.txt` | — | `cmake --build` |
+| `cmake-build-release` | CMake | `CMakeLists.txt` | — | `cmake --build` |
+| `_build` | Elixir | `mix.exs` | — | `mix compile` |
+| `.stack-work` | Haskell | `stack.yaml`, `package.yaml` | — | `stack build` |
+| `dist-newstyle` | Haskell | `*.cabal`, `cabal.project` | — | `cabal build` |
+| `elm-stuff` | Elm | `elm.json` | — | `elm make` |
 
 Finding a recognized folder does not by itself make it eligible for a plan. By default, a build folder must also be git-ignored, contain no tracked files, and have been idle for at least `build_days` (14 days). Godot, Unity, and Unreal folders are kept while their editor is running; files that cannot free space because they are shared through hardlinks are not planned.

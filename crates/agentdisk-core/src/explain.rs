@@ -2,6 +2,7 @@
 //! be cleaned? Read-only. Uses the same rules as `plan`.
 
 use crate::adapters::{Class, Kind};
+use crate::advise;
 use crate::cleanup;
 use crate::config;
 use crate::git;
@@ -251,6 +252,27 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
         ));
         if verdict == Verdict::Unknown {
             verdict = Verdict::Keep("part of a build folder".into());
+        }
+    }
+
+    // 4. Shared caches of package managers and build tools.
+    if verdict == Verdict::Unknown {
+        if let Some(c) = advise::known_caches()
+            .into_iter()
+            .find(|c| inside(&k, &key(&c.path)))
+        {
+            facts.push(format!(
+                "{} the {}, shared by all projects. The tool's own cleanup: {}",
+                if key(&c.path) == k {
+                    "This is"
+                } else {
+                    "Inside"
+                },
+                c.name,
+                c.cleanup
+            ));
+            owner.get_or_insert(c.name.to_string());
+            verdict = Verdict::Keep("shared cache; use the tool's own cleanup".into());
         }
     }
 

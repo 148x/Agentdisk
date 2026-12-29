@@ -2,14 +2,22 @@
 
 agentdisk reports disk space used by AI coding agents and dev projects, and makes reversible cleanup plans.
 
+## Install it
+
+- Linux, macOS: `curl -fsSL https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.sh | sh`
+- Windows: `irm https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.ps1 | iex`
+
+Ask the user first. It installs one checked binary for the user, without root.
+
 ## Use it
 
 - `agentdisk check` — fast: free space and number of agent worktrees. Run before big work.
-- `agentdisk scan -p <projects-folder> [--json]` — full read-only report.
+- `agentdisk fit <repo> --worktrees N [--need GB] [--json]` — will new worktrees or a big build still fit? Exit code 0 yes, 1 no.
+- `agentdisk scan -p <projects-folder> [--top N] [--json]` — full read-only report; `--top 20` keeps it short.
 - `agentdisk explain <dir> [--json]` — what a folder is, who made it, and whether a plan would clean it.
 - `agentdisk size <dir> [--json]` — one folder; "freed if deleted" counts hardlinks correctly.
 - `agentdisk advise -p <dir>` — ways to need less space (pnpm/uv, duplicates, caches, agent settings).
-- `agentdisk plan -p <dir>` — saves a cleanup plan. Moves nothing.
+- `agentdisk plan -p <dir> [--free GB]` — saves a cleanup plan. Moves nothing. `--free 20` plans just enough for 20 GB.
 - `agentdisk plans [--json]` — read-only list of saved plans: id, size and whether each was applied.
 - MCP: `agentdisk mcp` (stdio) offers the same read-only tools plus `agentdisk_plan`.
 

@@ -1,0 +1,33 @@
+id = "openclaw"
+name = "OpenClaw"
+vendor = "OpenClaw"
+docs = ["https://docs.openclaw.ai/help/faq/where-things-live-on-disk"]
+policy = "No documented cleanup."
+processes = ["openclaw", "openclaw.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "agents"
+path = "{env:OPENCLAW_STATE_DIR|home/.openclaw}/agents"
+class = "user-data"
+documented = true
+note = "Sessions, transcripts and sign-ins per agent."
+
+[[path]]
+id = "workspace"
+path = "{env:OPENCLAW_STATE_DIR|home/.openclaw}/workspace"
+class = "protected"
+documented = true
+note = "The agent's memory, notes and skills."
+
+[[path]]
+id = "state"
+path = "{env:OPENCLAW_STATE_DIR|home/.openclaw}/state"
+class = "protected"
+documented = true
+
+[[path]]
+id = "logs"
+path = "{env:OPENCLAW_STATE_DIR|home/.openclaw}/logs"
+class = "regenerable"
+documented = true

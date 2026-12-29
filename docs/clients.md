@@ -1,6 +1,6 @@
 # Connect agentdisk to your agent
 
-Install the `agentdisk` binary first (see the README) so `agentdisk` runs from a terminal.
+[Install the `agentdisk` binary](../README.md#install) first, so `agentdisk` runs from a terminal.
 Every client below starts the same stdio server: `agentdisk mcp`.
 
 The MCP server offers read-only tools plus `agentdisk_plan`. It has **no** tool to apply,
@@ -27,7 +27,7 @@ claude mcp add agentdisk -- agentdisk mcp
 { "mcpServers": { "agentdisk": { "command": "agentdisk", "args": ["mcp"] } } }
 ```
 
-Optional rule (`.cursor/rules/agentdisk.mdc`): "Before creating worktrees or large builds, call agentdisk_check."
+Optional rule (`.cursor/rules/agentdisk.mdc`): "Before creating worktrees or large builds, call agentdisk_fit."
 
 ## OpenAI Codex — `~/.codex/config.toml`
 
@@ -49,7 +49,7 @@ args = ["mcp"]
 gemini extensions install https://github.com/laaielichter/agentdisk
 ```
 
-## Cline, Roo Code, Windsurf, Kiro, Zed, Continue, OpenCode, Amp
+## Cline, Roo Code, Kilo Code, Windsurf, Kiro, Zed, Continue, OpenCode, Amp, and other clients
 
 Add an MCP server with command `agentdisk` and arguments `mcp` in the client's MCP settings.
 The JSON shape is the same as the Cursor example.
@@ -57,3 +57,4 @@ The JSON shape is the same as the Cursor example.
 ## Any agent without MCP
 
 Point it at `AGENTS.md` in this repo, or let it call the CLI with `--json`.
+`agentdisk fit <repo> --worktrees N` answers with its exit code: 0 it fits, 1 it does not.

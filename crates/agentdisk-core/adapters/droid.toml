@@ -1,0 +1,28 @@
+id = "droid"
+name = "Factory Droid"
+vendor = "Factory"
+docs = ["https://docs.factory.com/factory-app/worktrees"]
+policy = "The Factory app keeps up to 15 ephemeral worktrees and removes the least recently used clean ones. Persistent worktrees are never removed automatically."
+processes = ["droid", "droid.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "worktrees"
+path = "{home}/.factory/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/.factory/worktrees/"
+documented = true
+
+[[path]]
+id = "sessions"
+path = "{home}/.factory/projects"
+class = "user-data"
+documented = false
+note = "Session transcripts (may contain secrets)."
+
+[[path]]
+id = "logs"
+path = "{home}/.factory/logs"
+class = "regenerable"
+documented = false

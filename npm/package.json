@@ -1,0 +1,16 @@
+{
+  "name": "agentdisk",
+  "version": "0.4.0",
+  "description": "Disk cleanup for AI coding agents, with undo: worktrees, node_modules, caches and checkpoints from 34 agents and tools. CLI + MCP server.",
+  "keywords": ["mcp", "mcp-server", "ai-agents", "coding-agents", "claude-code", "codex", "cursor", "gemini-cli", "git-worktree", "disk-cleanup", "disk-usage", "node-modules", "cli"],
+  "homepage": "https://laaielichter.github.io/Agentdisk/",
+  "bugs": "https://github.com/laaielichter/Agentdisk/issues",
+  "repository": { "type": "git", "url": "git+https://github.com/laaielichter/Agentdisk.git", "directory": "npm" },
+  "license": "(MIT OR Apache-2.0)",
+  "author": "laaielichter (https://github.com/laaielichter)",
+  "mcpName": "io.github.laaielichter/agentdisk",
+  "type": "module",
+  "bin": { "agentdisk": "bin/agentdisk.js" },
+  "files": ["bin", "native", "LICENSE", "LICENSE-APACHE"],
+  "engines": { "node": ">=18" }
+}

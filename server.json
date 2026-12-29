@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.laaielichter/agentdisk",
+  "title": "agentdisk",
+  "description": "Disk cleanup for AI coding agents, with undo: worktrees, node_modules, caches. Read-only + plans.",
+  "websiteUrl": "https://laaielichter.github.io/Agentdisk/",
+  "repository": { "url": "https://github.com/laaielichter/Agentdisk", "source": "github" },
+  "version": "0.4.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "agentdisk",
+      "version": "0.4.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

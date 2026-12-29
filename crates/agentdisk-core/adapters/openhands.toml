@@ -1,0 +1,13 @@
+id = "openhands"
+name = "OpenHands"
+vendor = "OpenHands"
+docs = ["https://docs.openhands.dev/openhands/usage/cli/resume"]
+policy = "Conversations are kept until you delete them."
+processes = ["openhands", "openhands.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "conversations"
+path = "{home}/.openhands/conversations"
+class = "user-data"
+documented = true

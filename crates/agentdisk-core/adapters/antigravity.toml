@@ -1,0 +1,46 @@
+id = "antigravity"
+name = "Google Antigravity"
+vendor = "Google"
+docs = ["https://discuss.ai.google.dev/t/antigravity-ide-saving-more-than-60gb-of-browser-recordings-of-jpg-files-and-is-continuing-to-grow/179384"]
+policy = "No documented cleanup. Users report browser recordings of tens of GB; turning off the browser tools stops new ones."
+processes = ["antigravity", "antigravity.exe"]
+verified = "unverified"
+
+[[path]]
+id = "conversations"
+path = "{home}/.gemini/antigravity/conversations"
+class = "user-data"
+documented = false
+
+[[path]]
+id = "brain"
+path = "{home}/.gemini/antigravity/brain"
+class = "user-data"
+documented = false
+note = "Plans, artifacts and screenshots per conversation."
+
+[[path]]
+id = "browser-recordings"
+path = "{home}/.gemini/antigravity/browser_recordings"
+class = "user-data"
+documented = false
+note = "Pictures of the agent's browser sessions. Often the biggest folder; look before you delete."
+
+[[path]]
+id = "code-tracker"
+path = "{home}/.gemini/antigravity/code_tracker"
+class = "user-data"
+documented = false
+
+[[path]]
+id = "cli-brain"
+path = "{home}/.gemini/antigravity-cli/brain"
+class = "user-data"
+documented = false
+
+[[path]]
+id = "browser-profile"
+path = "{home}/.gemini/antigravity-browser-profile"
+class = "protected"
+documented = false
+note = "Sign-ins of the agent's browser."

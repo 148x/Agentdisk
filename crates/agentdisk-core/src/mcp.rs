@@ -10,8 +10,9 @@ use crate::check;
 use crate::cleanup::{self, PlanOptions};
 use crate::config;
 use crate::explain;
+use crate::fit::{self, FitOptions, GIB};
 use crate::json::{self, Value};
-use crate::scan::{self, ScanOptions};
+use crate::scan::{self, ScanOptions, View};
 use crate::size::{self, human};
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -56,7 +57,19 @@ fn tool(name: &str, title: &str, desc: &str, props: Vec<(&str, Value)>, read_onl
 }
 
 pub fn tools() -> Value {
-    let json = || ("json", Value::obj(vec![("type", "boolean".into())]));
+    let json = || {
+        (
+            "json",
+            Value::obj(vec![
+                ("type", "boolean".into()),
+                (
+                    "description",
+                    "Return JSON (sizes in bytes) instead of text.".into(),
+                ),
+            ]),
+        )
+    };
+    let text = |d: &str| Value::obj(vec![("type", "string".into()), ("description", d.into())]);
     let num = |d: &str| {
         Value::obj(vec![
             ("type", "integer".into()),
@@ -69,21 +82,39 @@ pub fn tools() -> Value {
             "agentdisk_scan",
             "Scan agent disk use",
             "Show how much disk space AI coding agents use: agent data (transcripts, checkpoints, caches), git worktrees, and dependency/build folders. Read-only.",
-            vec![("projects", projects_schema()), json()],
+            vec![
+                ("projects", projects_schema()),
+                ("limit", num("Rows per list, biggest first (default 20; 0 = all). The summary always counts everything.")),
+                ("min_mb", num("Leave out rows smaller than this many MiB (default 0).")),
+                json(),
+            ],
+            true,
+        ),
+        tool(
+            "agentdisk_fit",
+            "Will it still fit?",
+            "Before you create git worktrees, install dependencies or start a big build: estimate what it costs on disk and say if it fits. Counts the checkout plus the dependency and build folders the repository has now. Answers yes or no, how many worktrees there is room for, and how much to free first. Read-only.",
+            vec![
+                ("path", text("A folder in the repository (default: the current folder).")),
+                ("worktrees", num("How many new worktrees (default 1; 0 to check only need_gb).")),
+                ("need_gb", num("Extra space the work needs, in GiB (default 0).")),
+                ("at", text("Where they will be created, when that is another drive than the repository.")),
+                json(),
+            ],
             true,
         ),
         tool(
             "agentdisk_size",
             "Measure a folder",
             "Measure one folder: logical size, size on disk, and how much deleting it would really free (hardlinks counted once). Read-only.",
-            vec![("path", Value::obj(vec![("type", "string".into())]))],
+            vec![("path", text("The folder.")), json()],
             true,
         ),
         tool(
             "agentdisk_explain",
             "Explain a folder",
             "Say what a folder is (agent data, git worktree, build folder), which agent or tool made it, and whether a cleanup plan would include it and why. Read-only.",
-            vec![("path", Value::obj(vec![("type", "string".into())])), json()],
+            vec![("path", text("The folder.")), json()],
             true,
         ),
         tool(
@@ -96,19 +127,21 @@ pub fn tools() -> Value {
         tool(
             "agentdisk_plan",
             "Make a cleanup plan",
-            "Make a cleanup plan and save it. Nothing is moved or deleted. Only a human can apply it, in a terminal, with `agentdisk apply <id>` and a confirmation code. Tell the user the command; never try to run it yourself.",
+            "Make a cleanup plan and save it. With free_gb it plans only what is needed to free that much, the cheapest to rebuild first. Nothing is moved or deleted. Only a human can apply it, in a terminal, with `agentdisk apply <id>` and a confirmation code. Tell the user the command; never try to run it yourself.",
             vec![
                 ("projects", projects_schema()),
+                ("free_gb", num("Free this many GiB and leave the rest alone (default: plan everything that is safe).")),
                 ("worktree_days", num("Minimum idle days for worktrees (default 7).")),
                 ("build_days", num("Minimum idle days for build folders (default 14).")),
+                json(),
             ],
             false,
         ),
         tool(
             "agentdisk_check",
             "Quick disk check",
-            "Fast check of free space and number of agent worktrees. Uses adapter folders and warning limits from config.toml. Use it before starting work that creates worktrees or large builds.",
-            vec![],
+            "Fast check of free space (home drive and the drive of the current folder) and number of agent worktrees. Uses adapter folders and warning limits from config.toml. Use it at the start of work; use agentdisk_fit to know if new worktrees fit.",
+            vec![json()],
             true,
         ),
         tool(
@@ -150,6 +183,33 @@ fn days_arg(args: &Value, name: &str, default: u64) -> Result<u64, String> {
         .ok_or_else(|| format!("'{name}' must be a whole number of days (0 or more)"))
 }
 
+/// A whole number of 0 or more; `None` when missing.
+fn number_arg(args: &Value, name: &str) -> Result<Option<u64>, String> {
+    let Some(value) = args.get(name) else {
+        return Ok(None);
+    };
+    value
+        .as_f64()
+        .filter(|n| n.fract() == 0.0)
+        .and_then(|_| value.as_u64())
+        .map(Some)
+        .ok_or_else(|| format!("'{name}' must be a whole number (0 or more)"))
+}
+
+fn path_arg(args: &Value, name: &str) -> Result<Option<PathBuf>, String> {
+    match args.get(name) {
+        None => Ok(None),
+        Some(value) => value
+            .as_str()
+            .map(|s| Some(PathBuf::from(s)))
+            .ok_or_else(|| format!("'{name}' must be a folder path")),
+    }
+}
+
+/// Rows per list when the agent does not ask for a number. A long report costs
+/// an agent its context and hides the few rows that matter.
+const DEFAULT_ROWS: u64 = 20;
+
 fn json_requested(args: &Value) -> Result<bool, String> {
     match args.get("json") {
         None => Ok(false),
@@ -172,11 +232,42 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
     };
     match name {
         "agentdisk_scan" => {
+            let json = json_requested(args)?;
+            let limit = number_arg(args, "limit")?.unwrap_or(DEFAULT_ROWS);
+            let view = View {
+                limit: Some(match limit {
+                    0 => usize::MAX,
+                    n => usize::try_from(n).unwrap_or(usize::MAX),
+                }),
+                min_bytes: number_arg(args, "min_mb")?
+                    .unwrap_or(0)
+                    .saturating_mul(1024 * 1024),
+                full_paths: true,
+            };
             let r = scan::run(&scan_opts(args)?);
-            Ok(if args.get("json").and_then(Value::as_bool) == Some(true) {
-                scan::to_json(&r).pretty()
+            Ok(if json {
+                scan::to_json_view(&r, &view).pretty()
             } else {
-                scan::render_with_paths(&r, true)
+                scan::render_view(&r, &view)
+            })
+        }
+        "agentdisk_fit" => {
+            let json = json_requested(args)?;
+            let f = fit::run(&FitOptions {
+                repo: path_arg(args, "path")?.unwrap_or_else(|| PathBuf::from(".")),
+                copies: number_arg(args, "worktrees")?.unwrap_or(1),
+                extra_bytes: number_arg(args, "need_gb")?
+                    .unwrap_or(0)
+                    .saturating_mul(GIB),
+                at: path_arg(args, "at")?,
+                keep_free_bytes: cfg.min_free_gb.saturating_mul(GIB),
+                max_depth: cfg.max_depth,
+                threads: size::default_threads(),
+            })?;
+            Ok(if json {
+                fit::to_json(&f).pretty()
+            } else {
+                fit::render(&f)
             })
         }
         "agentdisk_size" => {
@@ -186,6 +277,9 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
                 .ok_or("missing 'path'")?;
             let t = size::measure(std::path::Path::new(p), size::default_threads())
                 .map_err(|e| format!("{p}: {e}"))?;
+            if json_requested(args)? {
+                return Ok(size::to_json(p, &t).to_string());
+            }
             Ok(format!(
                 "{p}\nfiles: {}  folders: {}\nsize: {}\non disk: {}\nfreed if deleted: {}\n",
                 t.files,
@@ -219,7 +313,9 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
             })
         }
         "agentdisk_plan" => {
+            let json = json_requested(args)?;
             let opts = PlanOptions {
+                free_bytes: number_arg(args, "free_gb")?.map(|gb| gb.saturating_mul(GIB)),
                 scan: scan_opts(args)?,
                 worktree_days: days_arg(args, "worktree_days", cfg.worktree_days)?,
                 build_days: days_arg(args, "build_days", cfg.build_days)?,
@@ -227,14 +323,26 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
             };
             let (plan, _) = cleanup::plan_now(&opts);
             let path = cleanup::save(&plan).map_err(|e| format!("could not save plan: {e}"))?;
+            if json {
+                return Ok(cleanup::plan_to_json(&plan).pretty());
+            }
             Ok(cleanup::render_plan_with_paths(&plan, Some(&path), true)
                 + "\nNOTE FOR THE AGENT: you cannot apply this plan. Show the user the command above; they run it themselves.\n")
         }
-        "agentdisk_check" => Ok(check::render(&check::run(
-            cfg.min_free_gb,
-            cfg.max_worktrees,
-            &cfg.adapters,
-        ))),
+        "agentdisk_check" => {
+            let json = json_requested(args)?;
+            let h = check::run(
+                cfg.min_free_gb,
+                cfg.max_worktrees,
+                &cfg.adapters,
+                &[PathBuf::from(".")],
+            );
+            Ok(if json {
+                check::to_json(&h).to_string()
+            } else {
+                check::render(&h)
+            })
+        }
         "agentdisk_quarantine" => Ok(cleanup::render_quarantine()),
         other => Err(format!("unknown tool '{other}'")),
     }
@@ -293,7 +401,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
                     ),
                     (
                         "instructions",
-                        "agentdisk reports disk space used by AI coding agents. Call agentdisk_check before creating many worktrees or big builds. You may make a cleanup plan, but only the human can apply it."
+                        "agentdisk reports disk space used by AI coding agents. Call agentdisk_fit before creating worktrees, large installs or big builds; if it does not fit, make a plan with agentdisk_plan and free_gb and show the user its apply command. You may make a cleanup plan, but only the human can apply it."
                             .into(),
                     ),
                 ]),

@@ -4,12 +4,21 @@ name: Release
 # - a push to main whose Cargo.toml version has no release yet (bump the version, merge, done);
 # - a pushed tag like v0.3.0 (`git tag v0.3.0 && git push origin v0.3.0`);
 # - a release published by hand on GitHub.
+#
+# The same run puts the version on npm with trusted publishing, so there is no token. One-time setup
+# on npmjs.com: package agentdisk > Settings > Trusted Publisher > GitHub Actions, user laaielichter,
+# repository Agentdisk (exactly this spelling), workflow release.yml. npm allows that only for a package
+# that exists, so the very first version goes out by hand from the release:
+#   npm publish https://github.com/laaielichter/Agentdisk/releases/download/v0.4.0/agentdisk-npm-0.4.0.tgz
+# A version that is on GitHub but not on npm is tried again at every push to main, and by running this
+# workflow by hand.
 on:
   push:
     branches: [main]
     tags: ["v*"]
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,6 +31,7 @@ concurrency:
 jobs:
   version:
     name: version and tag
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.v.outputs.tag }}
@@ -64,6 +74,9 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
           - { os: macos-latest, target: x86_64-apple-darwin, ext: "" }
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "" }
+          # Static: these run on every Linux, also with an old glibc or on Alpine.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: "" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, ext: "" }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -71,6 +84,10 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Build
         run: cargo build --release --locked -p agentdisk --target ${{ matrix.target }}
+      - name: The binary runs
+        # Apple silicon runs the Intel build through Rosetta.
+        shell: bash
+        run: target/${{ matrix.target }}/release/agentdisk${{ matrix.ext }} --version
       - name: Package
         shell: bash
         run: |
@@ -93,10 +110,19 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: npm package
+        run: ./scripts/npm-package.sh dist
+      - name: Release notes from CHANGELOG.md
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          awk -v v="## ${TAG#v}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::No CHANGELOG section for ${TAG#v}"; exit 1; }
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
@@ -104,5 +130,42 @@ jobs:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: agentdisk ${{ needs.version.outputs.tag }}
+          body_path: notes.md
           generate_release_notes: true
           files: dist/*
+
+  npm:
+    needs: [version, release]
+    # Also when there was nothing to release, but never after a failed release.
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.release.result != 'failure' && needs.release.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish the package of this release, if npm does not have it
+        run: |
+          version="${TAG#v}"
+          package="agentdisk-npm-${version}.tgz"
+          if npm view "agentdisk@${version}" version >/dev/null 2>&1; then
+            echo "agentdisk@${version} is already on npm"; exit 0
+          fi
+          if ! gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern "${package}"; then
+            echo "Release ${TAG} has no npm package; nothing to publish."; exit 0
+          fi
+          npm install -g npm@11
+          if npm publish "./${package}" --provenance --access public 2> publish.log; then
+            echo "agentdisk@${version} is on npm"
+          elif grep -qE 'E401|E403|ENEEDAUTH|E404|OIDC|trusted publish' publish.log; then
+            cat publish.log
+            echo "::warning::npm refused the publish: the first version goes out by hand, and trusted publishing must be set up. The top of release.yml has the steps. Then run this workflow again."
+          else
+            cat publish.log; exit 1
+          fi

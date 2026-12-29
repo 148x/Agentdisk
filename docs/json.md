@@ -17,6 +17,8 @@ Read object fields by name and allow additional fields. Version 1 of each object
 - `build_folders` lists the path, folder name, ecosystem, project root, enclosing worktree if any, and rebuild instructions.
 - `summary` reports allocated agent data by class, allocated and reclaimable worktree and project build bytes, and free and total disk space. Project build totals exclude folders already counted in worktrees.
 - `policies` maps adapter IDs to policy descriptions. `warnings` lists problems encountered during the scan.
+- `omitted` is only there with `--top` or `--min-mb` (MCP: `limit`, `min_mb`): for `agents`, `worktrees` and `build_folders`, the `count` and `allocated_bytes` of the rows left out. `summary` always counts everything.
+- `changes` is only there with `--compare`: `since` (time of the earlier scan), `summary` with `before_bytes`, `after_bytes` and `delta_bytes` per total, and the ten biggest changed `items` with `kind`, `label`, `path`, `status` (`new`, `gone`, `grown` or `shrunk`) and `bytes`.
 
 ## `advise`
 
@@ -29,10 +31,18 @@ The existing top-level array is preserved. Each suggestion carries its own versi
 ## `check`
 
 ```json
-{"schema_version":1,"free_bytes":1073741824,"total_bytes":2147483648,"agent_worktrees":{"Example tool":2},"warnings":[]}
+{"schema_version":1,"free_bytes":1073741824,"total_bytes":2147483648,"other_drives":[],"agent_worktrees":{"Example tool":2},"warnings":[]}
 ```
 
-`free_bytes` and `total_bytes` describe the home volume. `agent_worktrees` maps each detected agent name to its worktree count. `warnings` contains messages about thresholds that were exceeded.
+`free_bytes` and `total_bytes` describe the home volume. `other_drives` lists `path`, `free_bytes` and `total_bytes` for the drive of the current folder (or `--path`) when that is another one. `agent_worktrees` maps each detected agent name to its worktree count. `warnings` contains messages about thresholds that were exceeded.
+
+## `fit`
+
+```json
+{"schema_version":1,"fits":true,"repo":null,"at":"sample","worktrees":0,"checkout_bytes":0,"per_worktree_bytes":0,"extra_bytes":1073741824,"needed_bytes":1073741824,"free_bytes":64424509440,"total_bytes":137438953472,"keep_free_bytes":21474836480,"short_bytes":0,"max_worktrees":null,"build_folders":[]}
+```
+
+`fits` is the answer. `per_worktree_bytes` is the checkout plus the dependency and build folders the main checkout has now, which `build_folders` lists (`path`, `ecosystem`, `bytes`). `needed_bytes` is that times `worktrees`, plus `extra_bytes`. `keep_free_bytes` must stay free on top of it; `short_bytes` is what to free first. `max_worktrees` is how many fit. `repo` and `max_worktrees` are null when `worktrees` is 0. The exit code is 0 when it fits and 1 when it does not.
 
 ## `size`
 
@@ -61,6 +71,8 @@ When an existing directory can be identified but some of its contents cannot be 
 ```
 
 `id` identifies the saved plan and `created` is its creation time. `total_bytes` is the estimated reclaimable size of the planned items. Each item has a 1-based `number`, the same number accepted by `apply --only` and `apply --skip`. Each item also gives its `kind` (`worktree`, `build-folder` or `agent-cache`), `path`, optional `repo`, `agent`, `label`, `reason`, estimated `bytes` and `newest_mtime`. Each skipped item gives its path, label, reason and bytes. `hints` and `warnings` contain guidance and scan diagnostics. Running this command saves a plan.
+
+With `--free` (MCP: `free_gb`) there is a `goal` too: the `bytes` asked for, `at` (a folder on that drive), whether the plan has `reached` it, `short_bytes`, and `quarantined_bytes` that earlier cleanups still hold there.
 
 ## `plans`
 

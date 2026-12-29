@@ -22,7 +22,7 @@
 
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What deleting something would cost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +94,34 @@ impl PathEntry {
     pub fn applies_here(&self) -> bool {
         self.platforms.is_empty() || self.platforms.iter().any(|p| p == std::env::consts::OS)
     }
+
+    /// The worktree folders this entry matches. Some agents put a worktree
+    /// directly in their folder (`worktrees/<name>`), others one level deeper
+    /// (`worktrees/<id>/<repo>`), and that changes between versions. A match
+    /// that is no checkout itself but holds some stands for those.
+    pub fn worktree_dirs(&self) -> Vec<PathBuf> {
+        let is_checkout = |p: &Path| p.join(".git").exists();
+        let mut out = Vec::new();
+        for dir in crate::paths::expand(&self.template) {
+            if !is_checkout(&dir) {
+                let mut inner: Vec<PathBuf> = fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .map(|e| e.path())
+                    .filter(|p| is_checkout(p))
+                    .collect();
+                if !inner.is_empty() {
+                    inner.sort();
+                    out.append(&mut inner);
+                    continue;
+                }
+            }
+            out.push(dir);
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +152,23 @@ const BUILTIN: &[(&str, &str)] = &[
     ("aider", include_str!("../adapters/aider.toml")),
     ("zed", include_str!("../adapters/zed.toml")),
     ("pi", include_str!("../adapters/pi.toml")),
+    ("droid", include_str!("../adapters/droid.toml")),
+    ("antigravity", include_str!("../adapters/antigravity.toml")),
+    ("qwen-code", include_str!("../adapters/qwen-code.toml")),
+    ("kimi-code", include_str!("../adapters/kimi-code.toml")),
+    ("goose", include_str!("../adapters/goose.toml")),
+    ("kilo-code", include_str!("../adapters/kilo-code.toml")),
+    ("continue", include_str!("../adapters/continue.toml")),
+    ("crush", include_str!("../adapters/crush.toml")),
+    ("openhands", include_str!("../adapters/openhands.toml")),
+    (
+        "mistral-vibe",
+        include_str!("../adapters/mistral-vibe.toml"),
+    ),
+    ("openclaw", include_str!("../adapters/openclaw.toml")),
+    ("hermes", include_str!("../adapters/hermes.toml")),
+    ("conductor", include_str!("../adapters/conductor.toml")),
+    ("vibe-kanban", include_str!("../adapters/vibe-kanban.toml")),
     ("ollama", include_str!("../adapters/ollama.toml")),
     ("lmstudio", include_str!("../adapters/lmstudio.toml")),
     ("huggingface", include_str!("../adapters/huggingface.toml")),

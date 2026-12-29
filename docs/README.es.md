@@ -1,5 +1,5 @@
 <p align="center"><a href="../README.md">English</a> | Español</p>
-<p align="center"><sub>Esta traducción corresponde a la versión 0.3.1 del README en inglés.</sub></p>
+<p align="center"><sub>Esta traducción corresponde a la versión 0.4.0 del README en inglés.</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk: despeja el desorden y conserva el trabajo." width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="Ícono de unidad de agentdisk"></p>
 <h1 align="center">agentdisk</h1>
@@ -34,17 +34,40 @@ agentdisk apply <plan-id>        # you type a code; items move to quarantine
 agentdisk restore <plan-id>      # changed your mind? everything goes back
 ```
 
+¿Necesitas espacio para algo concreto? Pide exactamente eso:
+
+```sh
+agentdisk fit ~/Projects/app --worktrees 5   # will five more worktrees fit?
+agentdisk plan -p ~/Projects --free 20       # plan just enough to free 20 GB, cheapest to rebuild first
+```
+
 ## ¿Por qué agentdisk?
 
 - **Conoce el costo real de los agentes en paralelo.** Cada worktree de un agente tiene sus propias carpetas `node_modules`, `.venv`, `target/` o `.godot/`. agentdisk las reúne en una tabla, separadas por agente.
 - **Confía en las cifras.** Los archivos enlazados físicamente (pnpm, uv) se cuentan una sola vez, y el espacio «recuperable» solo incluye los bytes que realmente volverán a estar disponibles.
+- **Compruébalo antes de empezar.** `fit` le dice a un agente si caben nuevos worktrees o una compilación grande, antes de que el disco se llene a medias.
 - **Limpia sin perder trabajo.** Nunca se tocan los worktrees con archivos sin confirmar, un archivo `.env`, un bloqueo de un agente en ejecución o commits que no pertenecen a ninguna rama. Los registros de conversaciones y las memorias nunca se incluyen en los planes.
 - **Deshaz cualquier cambio.** La limpieza primero mueve los elementos a cuarentena; su eliminación es un paso posterior e independiente.
 - **La persona conserva el control.** Solo una persona en una terminal puede aplicar un plan. Los agentes de IA pueden analizar, explicar y planificar, nada más.
 
 ## Instalación
 
-Descarga un binario precompilado para Windows, macOS o Linux desde la
+Linux y macOS, también en servidores, contenedores y ARM:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.sh | sh
+```
+
+Windows, en PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.ps1 | iex
+```
+
+El script descarga un binario de la última versión, comprueba su SHA-256 y lo instala solo para tu usuario
+(`~/.local/bin` o `%LOCALAPPDATA%\Programs\agentdisk`). No necesita root ni Rust.
+
+A mano: descarga el archivo para tu sistema desde la
 [página de versiones](https://github.com/laaielichter/Agentdisk/releases/latest), descomprímelo y coloca
 `agentdisk` en tu `PATH`. `SHA256SUMS.txt` contiene las sumas de verificación.
 
@@ -56,19 +79,20 @@ cd agentdisk
 cargo install --locked --path crates/agentdisk-cli
 ```
 
-En Windows también puedes ejecutar `.\scripts\install.ps1`. Comprueba que funcione con `agentdisk --version`.
+En Windows, dentro del repositorio, `.\scripts\install.ps1` hace lo mismo. Comprueba que funcione con `agentdisk --version`.
 
 ## Comandos
 
 | Comando | Qué hace | ¿Cambia el disco? |
 |---|---|---|
-| `scan [-p dir]` | Datos de agentes y herramientas, worktrees y carpetas de compilación | No |
+| `scan [-p dir] [--top N] [--min-mb N] [--compare archivo]` | Datos de agentes y herramientas, worktrees, carpetas de compilación y cambios desde un análisis guardado | No |
 | `explain <dir>` | Qué es una carpeta, quién la creó, si puede limpiarse y por qué | No |
 | `size <dir>` | Tamaño, tamaño en disco y espacio que se liberaría al borrarla | No |
 | `advise [-p dir]` | Almacenes compartidos (pnpm, uv), duplicados, cachés, discos de Docker/WSL y ajustes de agentes | No |
-| `check` | Aviso rápido cuando queda poco espacio o se acumulan worktrees (para hooks) | No |
+| `fit [repo] [--worktrees N] [--need GB] [--at dir]` | ¿Caben nuevos worktrees, una instalación grande o una compilación? Código de salida 0 sí, 1 no | No |
+| `check [--path dir]` | Aviso rápido cuando queda poco espacio o se acumulan worktrees (para hooks) | No |
 | `adapters` | Qué agentes y herramientas reconoce y cuáles encontró aquí | No |
-| `plan [-p dir]` | Guarda un plan de limpieza | Escribe un archivo de plan |
+| `plan [-p dir] [--free GB]` | Guarda un plan de limpieza; con `--free`, solo lo necesario para liberar ese espacio | Escribe un archivo de plan |
 | `plans` | Planes guardados, del más reciente al más antiguo, con su tamaño y estado de aplicación | No |
 | `apply <id>` | Mueve los elementos del plan a cuarentena (solicita un código) | Mueve archivos |
 | `restore <id>` | Los devuelve a su lugar | Mueve archivos |
@@ -94,7 +118,7 @@ Las ramas siempre se conservan. La cuarentena está en la misma unidad, por lo q
 ## Uso desde tu agente (servidor MCP)
 
 `agentdisk mcp` ofrece herramientas de solo lectura (`agentdisk_scan`, `agentdisk_explain`, `agentdisk_size`,
-`agentdisk_advise`, `agentdisk_check`, `agentdisk_quarantine`) y también `agentdisk_plan`. No hay
+`agentdisk_advise`, `agentdisk_fit`, `agentdisk_check`, `agentdisk_quarantine`) y también `agentdisk_plan`. No hay
 ninguna herramienta para mover o eliminar archivos.
 
 **Plugin de Claude Code** (servidor MCP, habilidad y comprobación de disco al iniciar una sesión):
@@ -112,9 +136,10 @@ el binario `agentdisk`, así que primero [instálalo](#instalación).
 
 ## Agentes y herramientas compatibles
 
-Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Cline · Roo Code · Windsurf ·
-Kiro · OpenCode · Amp · Aider · Zed · pi · Ollama · LM Studio · caché de Hugging Face · editor Godot ·
-ReversePort
+Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
+caché de Hugging Face · editor Godot · Playwright · ReversePort
 
 Cada uno tiene un archivo TOML pequeño. ¿Falta alguno o cambió una ruta? [Agrega un adaptador](adapters.md).
 
@@ -122,11 +147,13 @@ Cada uno tiene un archivo TOML pequeño. ¿Falta alguno o cambió una ruta? [Agr
 
 | | agentdisk | Analizadores de disco (WizTree, dua, WinDirStat) | Limpiadores de compilación (kondo, npkill) | Limpieza propia de los agentes |
 |---|---|---|---|---|
-| Sabe qué agente creó una carpeta | Sí, 19 agentes y herramientas | No | No | Solo la propia |
+| Sabe qué agente creó una carpeta | Sí, 34 agentes y herramientas | No | No | Solo la propia |
 | Sabe qué es seguro borrar | Sí, con comprobaciones de Git | No | Solo carpetas de compilación | Solo sus propios datos |
 | Cuenta los bytes enlazados físicamente una sola vez | Sí | Algunos | No | — |
 | Opción de deshacer | Cuarentena + restauración | No | No | Depende |
-| Se puede usar desde agentes de IA | Servidor MCP (solo lectura + plan) | No | No | — |
+| Dice si caben nuevos worktrees o una compilación | Sí, `fit` | No | No | No |
+| Planifica solo lo necesario para el espacio que pides | Sí, `plan --free` | No | No | No |
+| Se puede usar desde agentes de IA | Servidor MCP (solo lectura + plan), JSON | Algunos tienen JSON | Algunos tienen JSON | — |
 | Lo que no hace | No tiene interfaz gráfica; todavía cuenta por separado los clones de copia en escritura | | | |
 
 ## ¿Por qué no comprimir sin más?

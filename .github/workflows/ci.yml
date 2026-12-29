@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the running checks of the older one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -40,9 +45,39 @@ jobs:
           cargo run -q -p agentdisk -- scan -p .
           cargo run -q -p agentdisk -- check
           cargo run -q -p agentdisk -- size .
+      - name: Install scripts
+        shell: bash
+        run: |
+          cargo build --release --locked -p agentdisk
+          ./scripts/test-install.sh
       - name: Plugin manifests are valid JSON
         shell: bash
         run: |
-          for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json .mcp.json hooks/hooks.json gemini-extension.json; do
+          for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json .mcp.json hooks/hooks.json gemini-extension.json npm/package.json server.json; do
             python3 -m json.tool "$f" > /dev/null || { echo "invalid: $f"; exit 1; }
           done
+
+  linux-static:
+    name: static build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --all --locked --target ${{ matrix.target }}
+      - name: npm package
+        run: |
+          cargo build --release --locked -p agentdisk --target ${{ matrix.target }}
+          ./scripts/test-npm.sh target/${{ matrix.target }}/release/agentdisk ${{ matrix.target }}
+      - name: Runs on Alpine
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" alpine:3.22 sh -c '/repo/target/${{ matrix.target }}/release/agentdisk check && /repo/target/${{ matrix.target }}/release/agentdisk fit --worktrees 0 --need 1'
