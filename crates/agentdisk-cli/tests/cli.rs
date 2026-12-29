@@ -2564,3 +2564,103 @@ fn plan_without_scan_warnings_keeps_its_empty_message() {
     assert!(!out.contains("WARNINGS"), "{out}");
     fs::remove_dir_all(&h).unwrap();
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A repository with one commit and a `.gitignore` for `node_modules`.
+fn sample_repo(dir: &Path) {
+    fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q"]);
+    fs::write(dir.join(".gitignore"), "node_modules/\n").unwrap();
+    fs::write(dir.join("package.json"), "{}").unwrap();
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-qm", "first"]);
+}
+
+#[test]
+fn worktrees_one_level_deeper_are_listed_once() {
+    use agentdisk_core::json::{parse, Value};
+    let h = tmp("nested-worktrees");
+    let repo = h.join("code/app");
+    sample_repo(&repo);
+    // `worktrees/<id>/<repo>` next to `worktrees/<name>`.
+    for (branch, rel) in [
+        ("one", ".codex/worktrees/ab12/app"),
+        ("two", ".codex/worktrees/two"),
+    ] {
+        let wt = h.join(rel);
+        git(
+            &repo,
+            &["worktree", "add", "-q", "-b", branch, wt.to_str().unwrap()],
+        );
+    }
+    let (code, out, err) = run(&h, &["scan", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let report = parse(&out).unwrap();
+    let list = report.get("worktrees").unwrap().as_arr().unwrap();
+    assert_eq!(list.len(), 2, "{out}");
+    for w in list {
+        assert_eq!(w.get("agent").and_then(Value::as_str), Some("codex"));
+        assert_eq!(w.get("orphan").and_then(Value::as_bool), Some(false));
+    }
+    let (_, out, _) = run(&h, &["check", "--json"]);
+    let count = parse(&out).unwrap();
+    let count = count.get("agent_worktrees").unwrap().get("OpenAI Codex");
+    assert_eq!(count.and_then(Value::as_u64), Some(2));
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn git_hook_variables_do_not_redirect_the_checks() {
+    let h = tmp("git-dir");
+    let (repo, other) = (h.join("app"), h.join("other"));
+    sample_repo(&repo);
+    sample_repo(&other);
+    let wt = h.join("wt");
+    git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "w", wt.to_str().unwrap()],
+    );
+    fs::write(wt.join("unsaved.txt"), "work").unwrap();
+    // Git sets these while it runs a hook.
+    let out = bin(&h)
+        .args(["explain", wt.to_str().unwrap()])
+        .env("GIT_DIR", other.join(".git"))
+        .env("GIT_WORK_TREE", &other)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("1 uncommitted or untracked file(s)"),
+        "{text}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn hidden_agent_folders_are_searched_for_worktrees_only() {
+    let h = tmp("hidden-worktrees");
+    let code = h.join("code");
+    for dir in [".someagent/worktrees/w1", ".someagent/cache"] {
+        let project = code.join(dir);
+        fs::create_dir_all(project.join("node_modules")).unwrap();
+        fs::write(project.join("package.json"), "{}").unwrap();
+        fs::write(project.join("node_modules/a.js"), "x").unwrap();
+    }
+    let (_, out, _) = run(&h, &["scan", "--no-agents", "-p", code.to_str().unwrap()]);
+    assert!(out.contains("DEPENDENCY & BUILD FOLDERS (1)"), "{out}");
+    fs::remove_dir_all(h).unwrap();
+}

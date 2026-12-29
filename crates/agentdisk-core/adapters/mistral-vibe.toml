@@ -1,0 +1,20 @@
+id = "mistral-vibe"
+name = "Mistral Vibe"
+vendor = "Mistral AI"
+docs = ["https://docs.mistral.ai/vibe/code/cli/configuration"]
+policy = "No documented cleanup."
+processes = ["vibe", "vibe.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "logs"
+path = "{env:VIBE_HOME|home/.vibe}/logs"
+class = "user-data"
+documented = true
+note = "Holds session logs, so it counts as history."
+
+[[path]]
+id = "plugins"
+path = "{env:VIBE_HOME|home/.vibe}/plugins"
+class = "protected"
+documented = true

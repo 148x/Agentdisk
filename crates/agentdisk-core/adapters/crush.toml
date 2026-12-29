@@ -1,0 +1,13 @@
+id = "crush"
+name = "Crush"
+vendor = "Charm"
+docs = ["https://github.com/charmbracelet/crush"]
+policy = "Sessions and logs live in .crush inside each project; no documented cleanup."
+processes = ["crush", "crush.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "state"
+path = "{env:CRUSH_GLOBAL_DATA|xdg_data/crush}"
+class = "protected"
+documented = true

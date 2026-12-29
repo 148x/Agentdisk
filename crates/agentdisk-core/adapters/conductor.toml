@@ -1,0 +1,16 @@
+id = "conductor"
+name = "Conductor"
+vendor = "Melty Labs"
+docs = ["https://conductor.build/docs/concepts/git-worktrees"]
+policy = "A workspace stays until you archive it in the app."
+processes = ["conductor"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "workspaces"
+path = "{home}/conductor/workspaces/*/*"
+kind = "worktree"
+class = "user-data"
+marker = "/conductor/workspaces/"
+documented = true
+platforms = ["macos"]

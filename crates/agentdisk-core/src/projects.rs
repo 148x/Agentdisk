@@ -321,8 +321,13 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
             if SKIP.contains(&name.as_str()) || name == "node_modules" {
                 continue;
             }
-            // Hidden folders are skipped, except `.claude` (holds worktrees).
+            // Hidden folders are skipped, except `.claude` and the `worktrees`
+            // folder that other agents keep in theirs (`.qwen/worktrees`).
             if name.starts_with('.') && name != ".claude" {
+                let worktrees = child.join("worktrees");
+                if depth < max_depth && fs::symlink_metadata(&worktrees).is_ok_and(|m| m.is_dir()) {
+                    stack.push((worktrees, depth + 1));
+                }
                 continue;
             }
             if depth < max_depth {

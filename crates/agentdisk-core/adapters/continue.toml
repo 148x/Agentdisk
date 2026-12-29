@@ -1,0 +1,26 @@
+id = "continue"
+name = "Continue"
+vendor = "Continue"
+docs = ["https://docs.continue.dev/customize/deep-dives/development-data"]
+policy = "No documented cleanup."
+processes = []
+verified = "unverified"
+
+[[path]]
+id = "sessions"
+path = "{home}/.continue/sessions"
+class = "user-data"
+documented = false
+
+[[path]]
+id = "index"
+path = "{home}/.continue/index"
+class = "user-data"
+documented = false
+note = "Code index. Continue can build it again, but the folder also holds its own state, so it is only reported."
+
+[[path]]
+id = "development-data"
+path = "{home}/.continue/dev_data"
+class = "user-data"
+documented = true

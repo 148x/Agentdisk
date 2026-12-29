@@ -1,0 +1,25 @@
+id = "vibe-kanban"
+name = "Vibe Kanban"
+vendor = "Bloop"
+docs = ["https://vibekanban.com/docs/workspaces/managing-workspaces"]
+policy = "Archived workspaces stay on disk; deleting one removes its worktree. Orphaned worktrees are removed when the app starts."
+processes = ["vibe-kanban", "vibe-kanban.exe"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "worktrees"
+path = "/var/tmp/vibe-kanban/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/vibe-kanban/worktrees/"
+documented = true
+platforms = ["linux"]
+
+[[path]]
+id = "worktrees"
+path = "{localappdata}/Temp/vibe-kanban/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/vibe-kanban/worktrees/"
+documented = true
+platforms = ["windows"]

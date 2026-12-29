@@ -33,3 +33,10 @@ id = "log"
 path = "{env:CODEX_HOME|home/.codex}/log"
 class = "regenerable"
 documented = false
+
+[[path]]
+id = "packages"
+path = "{env:CODEX_HOME|home/.codex}/packages"
+class = "protected"
+documented = false
+note = "Installed Codex versions and tools."

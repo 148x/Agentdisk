@@ -147,11 +147,10 @@ pub fn run(opts: &ScanOptions) -> Report {
     let mut adapter_worktree_dirs: Vec<PathBuf> = Vec::new();
     for a in &adapters {
         for e in a.paths.iter().filter(|e| e.applies_here()) {
-            let found = paths::expand(&e.template);
             match e.kind {
-                Kind::Worktree => adapter_worktree_dirs.extend(found),
+                Kind::Worktree => adapter_worktree_dirs.extend(e.worktree_dirs()),
                 Kind::Dir if opts.agents => {
-                    for p in found {
+                    for p in paths::expand(&e.template) {
                         match size::measure(&p, opts.threads) {
                             Ok(t) => report.agents.push(AgentItem {
                                 adapter: a.id.clone(),

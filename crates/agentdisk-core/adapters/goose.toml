@@ -1,0 +1,36 @@
+id = "goose"
+name = "goose"
+vendor = "Block"
+docs = ["https://block.github.io/goose/docs/guides/logs"]
+policy = "CLI and server logs older than two weeks are deleted. Sessions are kept; .jsonl sessions from before 1.10 are no longer used by goose but stay on disk."
+cleanup = "goose session remove"
+processes = ["goose", "goose.exe", "goosed"]
+verified = "2026-12 from docs"
+
+[[path]]
+id = "sessions"
+path = "{xdg_data}/goose/sessions"
+class = "user-data"
+documented = true
+platforms = ["macos", "linux"]
+
+[[path]]
+id = "logs"
+path = "{home}/.local/state/goose/logs"
+class = "regenerable"
+documented = true
+platforms = ["macos", "linux"]
+
+[[path]]
+id = "sessions"
+path = "{appdata}/Block/goose/data/sessions"
+class = "user-data"
+documented = true
+platforms = ["windows"]
+
+[[path]]
+id = "logs"
+path = "{appdata}/Block/goose/data/logs"
+class = "regenerable"
+documented = true
+platforms = ["windows"]

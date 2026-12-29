@@ -1,0 +1,26 @@
+id = "kilo-code"
+name = "Kilo Code"
+vendor = "Kilo"
+docs = ["https://kilo.ai/docs/code-with-ai/agents/session-history"]
+policy = "No documented cleanup."
+processes = []
+verified = "unverified"
+
+[[path]]
+id = "storage-vscode"
+path = "{vscode:Code}/globalStorage/kilocode.kilo-code"
+class = "user-data"
+documented = false
+note = "Task history, code index and a downloaded browser."
+
+[[path]]
+id = "storage-cursor"
+path = "{vscode:Cursor}/globalStorage/kilocode.kilo-code"
+class = "user-data"
+documented = false
+
+[[path]]
+id = "config"
+path = "{home}/.kilocode"
+class = "protected"
+documented = false

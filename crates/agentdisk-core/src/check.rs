@@ -25,7 +25,7 @@ pub fn run(min_free_gb: u64, max_worktrees: usize, adapter_dirs: &[PathBuf]) -> 
             .paths
             .iter()
             .filter(|p| p.kind == Kind::Worktree && p.applies_here())
-            .map(|p| paths::expand(&p.template).len())
+            .map(|p| p.worktree_dirs().len())
             .sum();
         if n > 0 {
             per_agent.push((a.name.clone(), n));
