@@ -72,4 +72,4 @@ jobs:
       - name: Runs on Alpine
         run: |
           cargo build --release --locked -p agentdisk --target ${{ matrix.target }}
-          docker run --rm -v "$PWD:/repo:ro" alpine:3.22 sh -c '/repo/target/${{ matrix.target }}/release/agentdisk check && /repo/target/${{ matrix.target }}/release/agentdisk fit --need 0.001'
+          docker run --rm -v "$PWD:/repo:ro" alpine:3.22 sh -c '/repo/target/${{ matrix.target }}/release/agentdisk check && /repo/target/${{ matrix.target }}/release/agentdisk fit --worktrees 0 --need 1'
