@@ -473,6 +473,41 @@ fn config_reads_bom_prefixed_file() {
 }
 
 #[test]
+fn scan_markdown_hides_home_and_escapes_pipes() {
+    let h = tmp("scan-markdown");
+    let project = h.join("my|project");
+    let output = project.join("node_modules");
+    fs::create_dir_all(&output).unwrap();
+    fs::write(project.join("package.json"), "{}").unwrap();
+    fs::write(output.join("fixture"), "data").unwrap();
+    let home = agentdisk_core::paths::display(&agentdisk_core::paths::canon(&h));
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            project.to_str().unwrap(),
+            "--no-agents",
+            "--markdown",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"),
+        "{out}"
+    );
+    assert!(out.contains("my\\|project"), "{out}");
+    assert!(out.contains('~'), "{out}");
+    assert!(!out.contains(&home), "{out}");
+
+    let (code, out, err) = run(&h, &["scan", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--markdown"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn scan_finds_fake_agent_data_and_is_read_only() {
     let h = tmp("scan");
     fs::create_dir_all(h.join(".claude/projects/x")).unwrap();

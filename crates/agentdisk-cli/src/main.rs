@@ -234,9 +234,13 @@ fn full_paths(args: &Args) -> bool {
 fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let mut valued = SCAN_FLAGS.to_vec();
     valued.extend(["compare", "top", "min-mb"]);
-    let a = parse(rest, &valued, &["json", "no-agents", "full-paths"])?;
+    let a = parse(
+        rest,
+        &valued,
+        &["json", "no-agents", "full-paths", "markdown"],
+    )?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.")?;
+        outln!("agentdisk scan [-p <dir>]... [--json] [--markdown] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--markdown prints Markdown tables with home folders shown as ~ for sharing.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -266,6 +270,12 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
                 fields.push(("changes".into(), changes.to_json()));
             }
             outln!("{}", snapshot.pretty())?;
+        } else if a.has("markdown") {
+            out!(
+                "{}{}",
+                scan::render_markdown_view(&r, &view),
+                changes.render(view.full_paths)
+            )?;
         } else {
             out!(
                 "{}{}",
@@ -275,6 +285,8 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         }
     } else if a.has("json") {
         outln!("{}", scan::to_json_view(&r, &view).pretty())?;
+    } else if a.has("markdown") {
+        out!("{}", scan::render_markdown_view(&r, &view))?;
     } else {
         out!("{}", scan::render_view(&r, &view))?;
     }
