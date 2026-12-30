@@ -205,6 +205,20 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Hex packages cache",
+            env("HEX_HOME")
+                .unwrap_or_else(|| h.join(".hex"))
+                .join("packages"),
+            "delete the packages folder; Hex downloads packages again",
+        ),
+        cache(
+            "Mix archives",
+            env("MIX_HOME")
+                .unwrap_or_else(|| h.join(".mix"))
+                .join("archives"),
+            "mix archive (lists archives), then mix archive.uninstall <name> for old ones",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
