@@ -144,7 +144,7 @@ In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works:
 Redirected and piped `scan` and `plan` tables show full paths. Use `--full-paths` to see the full paths in a terminal too.
 
 Every read command has `--json`. See the [JSON formats and examples](docs/json.md).
-Save your projects folder once with `agentdisk config --init`.
+Save your projects folder once with `agentdisk config --init`. Change one setting with `agentdisk config set min_free_gb 50`; comments and other lines stay as they are. List settings use TOML syntax, for example `agentdisk config set projects '["~/Projects"]'`.
 The fast `check` also uses configured adapter folders and the `min_free_gb` and
 `max_worktrees` warning limits (both default to 20). Its CLI flags override those limits.
 

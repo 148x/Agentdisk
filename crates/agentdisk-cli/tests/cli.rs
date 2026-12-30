@@ -434,6 +434,64 @@ fn config_init_writes_once_and_then_reads_cleanly() {
 }
 
 #[test]
+fn config_set_changes_one_line_and_refuses_bad_input() {
+    let h = tmp("config-set");
+    let config = h.join("agentdisk/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let before =
+        "# keep this comment\nunknown = true\nmin_free_gb = 20  # low space\nworktree_days = 3\n";
+    fs::write(&config, before).unwrap();
+
+    let (code, out, err) = run(&h, &["config", "set", "min_free_gb", "50"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("min_free_gb") && out.contains("50"), "{out}");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "# keep this comment\nunknown = true\nmin_free_gb = 50  # low space\nworktree_days = 3\n"
+    );
+    let (code, out, err) = run(&h, &["config"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("min_free_gb = 50"), "{out}");
+
+    let untouched = fs::read(&config).unwrap();
+    for args in [
+        &["config", "set", "nope", "1"][..],
+        &["config", "set", "min_free_gb", "soon"][..],
+        &["config", "set", "min_free_gb"][..],
+        &["config", "set", "min_free_gb", "1", "extra"][..],
+    ] {
+        let (code, _, err) = run(&h, args);
+        assert_eq!(code, 2, "{args:?}: {err}");
+        assert!(!err.is_empty(), "{args:?}");
+        assert_eq!(fs::read(&config).unwrap(), untouched, "{args:?}");
+    }
+    assert_eq!(fs::read_dir(config.parent().unwrap()).unwrap().count(), 1);
+
+    let (code, out, err) = run(&h, &["config", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("config set"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn config_set_creates_a_missing_file_and_keeps_a_commented_key() {
+    let h = tmp("config-set-new");
+    let (code, _, err) = run(&h, &["config", "set", "min_free_gb", "50"]);
+    assert_eq!(code, 0, "{err}");
+    let config = h.join("agentdisk/config.toml");
+    assert_eq!(fs::read_to_string(&config).unwrap(), "min_free_gb = 50\n");
+
+    fs::write(&config, "# min_free_gb = 99\n# another comment\n").unwrap();
+    let (code, _, err) = run(&h, &["config", "set", "min_free_gb", "7"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "# min_free_gb = 99\n# another comment\nmin_free_gb = 7\n"
+    );
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn quarantine_cli_lists_empty_and_populated_quarantine() {
     let h = tmp("quarantine-cli");
     let (code, out, err) = run(&h, &["quarantine"]);
