@@ -275,6 +275,94 @@ fn subcommand_help_explains_each_command() {
 }
 
 #[test]
+fn completions_cover_commands_and_reject_unknown_shells() {
+    let h = tmp("completions");
+    let (code, out, err) = run(&h, &["completions", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("agentdisk completions <bash|zsh|fish|powershell>"));
+
+    for (shell, marker) in [
+        ("bash", "-F _agentdisk agentdisk"),
+        ("zsh", "#compdef agentdisk"),
+        ("fish", "complete -c agentdisk"),
+        ("powershell", "Register-ArgumentCompleter"),
+    ] {
+        let (code, out, err) = run(&h, &["completions", shell]);
+        assert_eq!(code, 0, "{shell}: {err}");
+        assert!(out.contains(marker), "{shell}: missing {marker}");
+        for command in [
+            "scan",
+            "size",
+            "explain",
+            "advise",
+            "fit",
+            "check",
+            "adapters",
+            "plan",
+            "plans",
+            "quarantine",
+            "apply",
+            "restore",
+            "purge",
+            "compact",
+            "mcp",
+            "config",
+            "completions",
+        ] {
+            assert!(out.contains(command), "{shell}: missing {command}");
+        }
+        assert!(out.contains("free"), "{shell}: missing free option");
+        assert!(out.contains("depth"), "{shell}: missing depth option");
+    }
+
+    let (code, out, err) = run(&h, &["completions"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("usage: agentdisk completions"), "{err}");
+
+    let (code, out, err) = run(&h, &["completions", "tcsh"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("unknown shell 'tcsh'"), "{err}");
+
+    fs::remove_dir_all(&h).unwrap();
+}
+
+/// The help of a command and its completions must name the same options, so a new
+/// option cannot be forgotten in one of them.
+#[test]
+fn completions_have_every_option_of_the_help() {
+    let h = tmp("completions-help");
+    let (_, fish, _) = run(&h, &["completions", "fish"]);
+    for command in [
+        "scan", "size", "explain", "advise", "fit", "check", "adapters", "plan", "plans", "apply",
+        "restore", "purge", "compact", "config",
+    ] {
+        let (_, help, _) = run(&h, &[command, "--help"]);
+        let usage = help.split("\n\n").next().unwrap();
+        let start = format!("complete -c agentdisk -n '__fish_seen_subcommand_from {command}'");
+        let lines: Vec<&str> = fish.lines().filter(|l| l.starts_with(&start)).collect();
+        for (at, _) in usage.match_indices("--") {
+            let rest = &usage[at + 2..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_lowercase() && c != '-')
+                .unwrap_or(rest.len());
+            let (name, after) = rest.split_at(end);
+            let line = lines
+                .iter()
+                .find(|l| l.contains(&format!(" -l {name} ")))
+                .unwrap_or_else(|| panic!("{command}: --{name} is missing from the completions"));
+            // `--top N` and `--at <dir>` take a value, `[--json]` does not.
+            let valued = after
+                .strip_prefix(' ')
+                .is_some_and(|v| v.starts_with(|c: char| c == '<' || c.is_ascii_alphanumeric()));
+            assert_eq!(line.contains(" -r"), valued, "{command}: --{name}");
+        }
+    }
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn redirected_scan_and_plan_show_full_paths() {
     let h = tmp("full-paths");
     let project = h.join("prefix-that-must-remain-in-the-table-for-a-long-project-name");
@@ -2364,6 +2452,7 @@ fn adapters_found_lists_only_agents_present() {
     let run_clean = |args: &[&str]| {
         let out = bin(&h)
             .env_remove("OLLAMA_MODELS")
+            .env_remove("PLAYWRIGHT_BROWSERS_PATH")
             .args(args)
             .output()
             .unwrap();

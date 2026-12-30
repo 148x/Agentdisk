@@ -1,5 +1,7 @@
 //! agentdisk command line.
 
+mod completions;
+
 use agentdisk_core::cleanup::{self, PlanOptions};
 use agentdisk_core::json::Value;
 use agentdisk_core::paths::display;
@@ -88,6 +90,7 @@ CLEAN UP (always reversible first):
 OTHER:
     mcp         Run as an MCP server on stdio (read-only tools + plan)
     config      Show config path (--init writes an example, set changes one value)
+    completions Print a shell completion script (bash, zsh, fish, powershell)
 
 COMMON OPTIONS:
     -p, --projects <dir>   Folder with repositories (repeatable; or set in config)
@@ -156,27 +159,6 @@ fn closest<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) -> Opt
         .min_by_key(|(d, c)| (*d, c.len()))
         .map(|(_, c)| c)
 }
-
-const COMMAND_NAMES: &[&str] = &[
-    "scan",
-    "size",
-    "explain",
-    "advise",
-    "plan",
-    "plans",
-    "apply",
-    "restore",
-    "purge",
-    "quarantine",
-    "compact",
-    "fit",
-    "check",
-    "adapters",
-    "config",
-    "mcp",
-    "help",
-    "version",
-];
 
 /// Parse `rest` given flags that take a value and flags that don't.
 fn parse(rest: &[String], valued: &[&str], switches: &[&str]) -> Result<Args, String> {
@@ -1172,7 +1154,7 @@ fn cmd_test_adapter(file: &Path) -> Result<ExitCode, CliError> {
 fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
     let a = parse(rest, &[], &["init"])?;
     if a.has("help") {
-        outln!("agentdisk config [--init]\nagentdisk config set <key> <value>\n\nShow configuration paths and settings. --init writes an example file.\nset changes one setting in config.toml and keeps the rest of the file.\nKeys: projects, keep, worktree_days, build_days, max_depth, min_free_gb,\nmax_worktrees, adapters. Values use TOML syntax; lists look like \'[\"path\"]\'.\nUnknown keys and wrong values are refused and leave the file untouched.")?;
+        outln!("agentdisk config [--init]\nagentdisk config set <key> <value>\n\nShow configuration paths and settings. --init writes an example file.\nset changes one setting in config.toml and keeps the rest of the file.\nKeys: projects, keep, skip, worktree_days, build_days, max_depth, min_free_gb,\nmax_worktrees, adapters. Values use TOML syntax; lists look like \'[\"path\"]\'.\nUnknown keys and wrong values are refused and leave the file untouched.")?;
         return Ok(ExitCode::SUCCESS);
     }
     if a.pos.first().map(String::as_str) == Some("set") {
@@ -1241,6 +1223,26 @@ fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_completions(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(rest, &[], &[])?;
+    if a.has("help") {
+        outln!(
+            "agentdisk completions <bash|zsh|fish|powershell>\n\nPrint a shell completion script. Load it from your shell's startup file,\nfor example: source <(agentdisk completions bash)\n\nThe README lists the line for each shell."
+        )?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if a.pos.len() != 1 {
+        return Err("usage: agentdisk completions <bash|zsh|fish|powershell>"
+            .to_string()
+            .into());
+    }
+    let shell = &a.pos[0];
+    let script = completions::script(shell)
+        .ok_or_else(|| format!("unknown shell '{shell}': use bash, zsh, fish or powershell"))?;
+    out!("{script}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run(args: &[String]) -> Result<ExitCode, CliError> {
     let Some(cmd) = args.first() else {
         outln!("{HELP}")?;
@@ -1287,6 +1289,7 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
         "check" => cmd_check(rest),
         "adapters" => cmd_adapters(rest),
         "config" => cmd_config(rest),
+        "completions" => cmd_completions(rest),
         "mcp" => {
             let a = parse(rest, &[], &[])?;
             if a.has("help") {
@@ -1298,7 +1301,7 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
             Ok(ExitCode::SUCCESS)
         }
         other => {
-            let hint = closest(other, COMMAND_NAMES.iter().copied());
+            let hint = closest(other, completions::command_names());
             Err(match hint {
                 Some(s) => format!(
                     "unknown command '{other}'. Did you mean `{s}`? Run `agentdisk --help`."
