@@ -184,6 +184,7 @@ const BUILTIN: &[(&str, &str)] = &[
         "claude-squad",
         include_str!("../adapters/claude-squad.toml"),
     ),
+    ("superset", include_str!("../adapters/superset.toml")),
 ];
 
 /// Built-in adapters plus any `*.toml` in the given extra directories.
@@ -720,6 +721,14 @@ mod tests {
         let (adapters, warnings) = load(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let adapter = adapters.iter().find(|a| a.id == "claude-squad").unwrap();
+        assert!(!adapter.paths.is_empty());
+    }
+
+    #[test]
+    fn superset_adapter_is_built_in() {
+        let (adapters, warnings) = load(&[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let adapter = adapters.iter().find(|a| a.id == "superset").unwrap();
         assert!(!adapter.paths.is_empty());
     }
 
