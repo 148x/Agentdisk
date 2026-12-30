@@ -2913,6 +2913,38 @@ fn explain_names_a_shared_package_cache_and_its_cleanup() {
 }
 
 #[test]
+fn explain_recognizes_default_and_relocated_composer_cache() {
+    let h = tmp("composer-cache");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/Composer/cache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/Composer")
+    } else {
+        h.join(".cache/composer")
+    };
+    let custom = h.join("relocated/composer");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("files");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("COMPOSER_CACHE_DIR", &custom);
+        } else {
+            cmd.env_remove("COMPOSER_CACHE_DIR");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Composer cache"), "{text}");
+        assert!(
+            text.contains("composer clear-cache") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn explain_recognizes_default_and_relocated_cpp_caches() {
     let h = tmp("cpp-caches");
     let default_vcpkg = if cfg!(windows) {

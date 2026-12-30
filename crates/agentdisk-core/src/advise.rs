@@ -205,6 +205,12 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Composer cache",
+            env("COMPOSER_CACHE_DIR")
+                .unwrap_or_else(|| cache_dir("Composer/cache", "Composer", "composer")),
+            "composer clear-cache",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
