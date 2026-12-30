@@ -100,7 +100,7 @@ impl PathEntry {
     /// (`worktrees/<id>/<repo>`), and that changes between versions. A match
     /// that is no checkout itself but holds some stands for those.
     pub fn worktree_dirs(&self) -> Vec<PathBuf> {
-        let is_checkout = |p: &Path| p.join(".git").exists();
+        let is_checkout = |p: &Path| p.join(".git").exists() || p.join(".jj").is_dir();
         let mut out = Vec::new();
         for dir in crate::paths::expand(&self.template) {
             if !is_checkout(&dir) {

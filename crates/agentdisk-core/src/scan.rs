@@ -2,6 +2,7 @@
 
 use crate::adapters::{self, Adapter, Class, Kind};
 use crate::git;
+use crate::jj;
 use crate::json::Value;
 use crate::paths::{self, canon, display, slashed};
 use crate::projects::{self, EcoRule};
@@ -56,6 +57,8 @@ pub struct WorktreeItem {
     pub locked: bool,
     pub prunable: bool,
     pub orphan: bool,
+    /// Jujutsu workspace: listed for size, never planned for cleanup.
+    pub jj: bool,
     /// Files changed or untracked (`None` = unknown).
     pub dirty: Option<usize>,
     pub lockfile: Option<(String, u64)>,
@@ -101,6 +104,15 @@ pub fn load_adapters(extra: &[PathBuf]) -> (Vec<Adapter>, Vec<String>) {
 
 /// Which agent made this worktree, judged by its path.
 pub fn agent_for_path(adapters: &[Adapter], p: &Path) -> String {
+    agent_for_path_or(adapters, p, "git")
+}
+
+/// Which agent made this Jujutsu workspace, judged by its path.
+pub fn agent_for_jj_path(adapters: &[Adapter], p: &Path) -> String {
+    agent_for_path_or(adapters, p, "jj")
+}
+
+fn agent_for_path_or(adapters: &[Adapter], p: &Path, fallback: &str) -> String {
     let s = slashed(p);
     for a in adapters {
         for e in &a.paths {
@@ -113,7 +125,7 @@ pub fn agent_for_path(adapters: &[Adapter], p: &Path) -> String {
             }
         }
     }
-    "git".to_string()
+    fallback.to_string()
 }
 
 fn lockfile(dir: &Path) -> Option<(String, u64)> {
@@ -201,7 +213,38 @@ pub fn run(opts: &ScanOptions) -> Report {
     roots.extend(adapter_worktree_dirs.iter().cloned());
     let scan = projects::walk(&roots, opts.max_depth);
 
-    // 3. Worktrees, via git.
+    // 3. Worktrees: Jujutsu workspaces first, then git worktrees.
+    let mut seen_wt: HashSet<String> = HashSet::new();
+    for root in &scan.jj {
+        let Some(ws) = jj::workspace_at(root) else {
+            continue;
+        };
+        if !seen_wt.insert(key(&ws.path)) {
+            continue;
+        }
+        let exists = ws.path.exists();
+        let totals = if exists {
+            size::measure(&ws.path, opts.threads).unwrap_or_default()
+        } else {
+            Totals::default()
+        };
+        report.worktrees.push(WorktreeItem {
+            agent: agent_for_jj_path(&adapters, &ws.path),
+            dirty: None,
+            lockfile: if exists { lockfile(&ws.path) } else { None },
+            repo: Some(ws.repo),
+            path: ws.path,
+            head: None,
+            branch: None,
+            locked: false,
+            prunable: false,
+            orphan: false,
+            jj: true,
+            totals,
+        });
+    }
+
+    // Git worktrees.
     let have_git = git::available();
     if !have_git && (!scan.repos.is_empty() || !scan.linked.is_empty()) {
         warnings.push("git not found: worktree details are limited".into());
@@ -222,7 +265,6 @@ pub fn run(opts: &ScanOptions) -> Report {
         }
     }
     let mut seen_repo = HashSet::new();
-    let mut seen_wt: HashSet<String> = HashSet::new();
     for repo in repo_roots {
         if !seen_repo.insert(key(&repo)) {
             continue;
@@ -252,6 +294,7 @@ pub fn run(opts: &ScanOptions) -> Report {
                 locked: w.locked,
                 prunable: w.prunable || !exists,
                 orphan: false,
+                jj: false,
                 totals,
             });
         }
@@ -271,6 +314,7 @@ pub fn run(opts: &ScanOptions) -> Report {
             locked: false,
             prunable: false,
             orphan: true,
+            jj: false,
             dirty: None,
         });
     }
@@ -351,6 +395,9 @@ pub fn summary(r: &Report) -> Summary {
 }
 
 fn wt_status(w: &WorktreeItem) -> String {
+    if w.jj {
+        return "jj workspace".to_string();
+    }
     let mut st = Vec::new();
     if w.orphan {
         st.push("orphan".to_string());
@@ -672,7 +719,7 @@ pub fn to_json_view(r: &Report, view: &View) -> Value {
     let worktrees = worktrees
         .iter()
         .map(|w| {
-            Value::obj(vec![
+            let mut fields = vec![
                 ("path", display(&w.path).into()),
                 ("repo", w.repo.as_ref().map(|p| display(p)).into()),
                 ("agent", w.agent.as_str().into()),
@@ -687,7 +734,11 @@ pub fn to_json_view(r: &Report, view: &View) -> Value {
                     w.lockfile.as_ref().map(|(n, _)| n.as_str()).into(),
                 ),
                 ("totals", totals_json(&w.totals)),
-            ])
+            ];
+            if w.jj {
+                fields.push(("jj", true.into()));
+            }
+            Value::obj(fields)
         })
         .collect::<Vec<_>>();
     let eco = eco
@@ -802,6 +853,7 @@ mod tests {
             locked: false,
             prunable: false,
             orphan: false,
+            jj: false,
             dirty: None,
             lockfile: None,
             totals: totals(allocated_bytes, reclaimable_bytes),
@@ -893,6 +945,22 @@ mod tests {
         assert!(to_json(&report).get("omitted").is_none());
         assert!(render_view(&report, &view).contains("… and 1 smaller (400 B) not shown"));
         assert!(!render(&report).contains("not shown"));
+    }
+
+    #[test]
+    fn json_marks_only_jj_workspaces() {
+        let mut jj = worktree(200, 200);
+        jj.jj = true;
+        let report = Report {
+            worktrees: vec![worktree(100, 100), jj],
+            ..Report::default()
+        };
+
+        let json = to_json(&report);
+        let list = json.get("worktrees").unwrap().as_arr().unwrap();
+        assert!(list[0].get("jj").is_none());
+        assert_eq!(list[1].get("jj").and_then(Value::as_bool), Some(true));
+        assert!(render(&report).contains("jj workspace"));
     }
 
     #[test]

@@ -13,7 +13,7 @@ Read object fields by name and allow additional fields. Version 1 of each object
 `tool` and `version` identify the binary. `generated` is the report time. Each row below contains a `totals` object with the measurement fields described under `size`.
 
 - `agents` lists adapter IDs, agent names, descriptions (`what`), paths, data classes, whether the path is documented or nested, and an optional note.
-- `worktrees` lists paths, repository and agent, Git HEAD and branch, locked/prunable/orphan status, the dirty-file count and the detected lockfile. Git details can be null.
+- `worktrees` lists paths, repository and agent, Git HEAD and branch, locked/prunable/orphan status, the dirty-file count and the detected lockfile. Git details can be null. Jujutsu (jj) workspaces appear here too with `"jj": true`, their shared repository in `repo`, and null Git fields; they are never planned for cleanup.
 - `build_folders` lists the path, folder name, ecosystem, project root, enclosing worktree if any, and rebuild instructions.
 - `summary` reports allocated agent data by class, allocated and reclaimable worktree and project build bytes, and free and total disk space. Project build totals exclude folders already counted in worktrees.
 - `policies` maps adapter IDs to policy descriptions. `warnings` lists problems encountered during the scan.
