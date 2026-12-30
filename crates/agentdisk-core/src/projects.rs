@@ -355,6 +355,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "automatic",
     },
+    EcoRule {
+        dir: ".pio",
+        ecosystem: "platformio",
+        markers: &["platformio.ini"],
+        editor: None,
+        rebuild: "pio run",
+    },
 ];
 
 /// Folder names never descended into while walking.
