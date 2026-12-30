@@ -59,11 +59,12 @@ jobs:
           if [ "$(curl -s -o /dev/null -w '%{http_code}' "${url}")" = 200 ]; then
             echo "${name} ${version} is already in the MCP Registry"; exit 0
           fi
-          # npm can need a moment to show a version that was published just now.
-          for attempt in 1 2 3 4 5; do
-            found=$(npm view "${package}" mcpName 2>/dev/null || true)
+          # npm can need a few minutes to show a version that was published just now.
+          # --prefer-online: otherwise npm repeats its first answer from its own cache.
+          for attempt in $(seq 1 20); do
+            found=$(npm view --prefer-online "${package}" mcpName 2>/dev/null || true)
             [ "${found}" = "${name}" ] && break
-            [ "${attempt}" = 5 ] || sleep 15
+            [ "${attempt}" = 20 ] || sleep 15
           done
           if [ "${found}" != "${name}" ]; then
             message="${package} with mcpName ${name} is not on npm, so it can't be listed yet."
