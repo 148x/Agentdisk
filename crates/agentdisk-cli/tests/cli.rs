@@ -1194,6 +1194,40 @@ fn apply_and_purge_refuse_without_a_terminal() {
 }
 
 #[test]
+fn apply_pick_requires_a_terminal_and_rejects_mixed_selection_flags() {
+    let h = tmp("apply-pick");
+    let dir = h.join("agentdisk/plans");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("fixture.json"),
+        r#"{"id":"fixture","created":0,"items":[]}"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["apply", "fixture", "--pick"]);
+    assert_eq!(code, 2, "{out} {err}");
+    assert!(
+        err.contains("--pick needs an interactive terminal"),
+        "{err}"
+    );
+    let (code, _, err) = run(&h, &["apply", "no-such-plan", "--pick"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("interactive terminal"), "{err}");
+    for flag in ["--only", "--skip"] {
+        let (code, _, err) = run(&h, &["apply", "fixture", "--pick", flag, "1"]);
+        assert_eq!(code, 2, "{err}");
+        assert!(
+            err.contains("--pick cannot be used with --only or --skip"),
+            "{err}"
+        );
+    }
+    let (code, out, err) = run(&h, &["apply", "--help"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("--pick"), "{out}");
+    assert!(out.contains("interactive terminal"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn configured_keep_applies_to_new_and_saved_plans() {
     use agentdisk_core::json;
     let h = tmp("config-keep");
