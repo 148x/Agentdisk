@@ -53,6 +53,22 @@ pub fn run(
     adapter_dirs: &[PathBuf],
     paths: &[PathBuf],
 ) -> Health {
+    run_with_min_free_bytes(
+        min_free_gb.saturating_mul(crate::fit::GIB),
+        max_worktrees,
+        adapter_dirs,
+        paths,
+    )
+}
+
+/// Same as [`run`], taking the minimum free space threshold directly in bytes
+/// (so fractional GiB thresholds such as `0.5` work without truncation).
+pub fn run_with_min_free_bytes(
+    min_free_bytes: u64,
+    max_worktrees: usize,
+    adapter_dirs: &[PathBuf],
+    paths: &[PathBuf],
+) -> Health {
     let (adapters, _) = scan::load_adapters(adapter_dirs);
     let disk = sys::disk_space(&paths::home());
     let mut per_agent = Vec::new();
@@ -69,13 +85,17 @@ pub fn run(
     }
     let mut warnings = Vec::new();
     if let Some((free, _)) = disk {
-        if let Some(warning) = low_space_warning(free, min_free_gb, None) {
+        if let Some(warning) = low_space_warning_bytes(free, min_free_bytes, None) {
             warnings.push(warning);
         }
     }
     let other_drives = other_drives(paths);
     for d in &other_drives {
-        warnings.extend(low_space_warning(d.free, min_free_gb, Some(&d.path)));
+        warnings.extend(low_space_warning_bytes(
+            d.free,
+            min_free_bytes,
+            Some(&d.path),
+        ));
     }
     let total: usize = per_agent.iter().map(|x| x.1).sum();
     if total > max_worktrees {
@@ -93,17 +113,22 @@ pub fn run(
     }
 }
 
-fn low_space_warning(free: u64, min_free_gb: u64, at: Option<&Path>) -> Option<String> {
+fn low_space_warning_bytes(free: u64, min_free_bytes: u64, at: Option<&Path>) -> Option<String> {
     let place = at
         .map(|p| format!(" at {}", display(p)))
         .unwrap_or_default();
     let cmd = util::cmd();
-    (free < min_free_gb.saturating_mul(1024 * 1024 * 1024)).then(|| {
+    (free < min_free_bytes).then(|| {
         format!(
             "Low disk space: {} free{place}. Run `{cmd} scan` to see what agents left behind.",
             human(free)
         )
     })
+}
+
+#[cfg(test)]
+fn low_space_warning(free: u64, min_free_gb: u64, at: Option<&Path>) -> Option<String> {
+    low_space_warning_bytes(free, min_free_gb.saturating_mul(crate::fit::GIB), at)
 }
 
 pub fn render(h: &Health) -> String {

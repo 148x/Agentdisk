@@ -118,6 +118,14 @@ impl Args {
             })
             .transpose()
     }
+    fn gb(&self, f: &str) -> Result<Option<u64>, String> {
+        self.one(f)
+            .map(|v| {
+                fit::parse_gb_bytes(v)
+                    .map_err(|_| format!("--{f} needs a non-negative number in GB, got '{v}'"))
+            })
+            .transpose()
+    }
 }
 
 /// Parse `rest` given flags that take a value and flags that don't.
@@ -419,7 +427,7 @@ fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
     let cfg = config::load();
     print_warnings(&cfg);
     let opts = PlanOptions {
-        free_bytes: a.num("free")?.map(|gb| gb.saturating_mul(fit::GIB)),
+        free_bytes: a.gb("free")?,
         free_at: a.one("at").map(PathBuf::from),
         scan: scan_options(&a, &cfg)?,
         worktree_days: a.num("worktree-days")?.unwrap_or(cfg.worktree_days),
@@ -770,12 +778,11 @@ fn cmd_fit(rest: &[String]) -> Result<ExitCode, CliError> {
     let f = fit::run(&fit::FitOptions {
         repo: PathBuf::from(a.pos.first().map(String::as_str).unwrap_or(".")),
         copies: a.num("worktrees")?.unwrap_or(1),
-        extra_bytes: a.num("need")?.unwrap_or(0).saturating_mul(fit::GIB),
+        extra_bytes: a.gb("need")?.unwrap_or(0),
         at: a.one("at").map(PathBuf::from),
         keep_free_bytes: a
-            .num("min-free-gb")?
-            .unwrap_or(cfg.min_free_gb)
-            .saturating_mul(fit::GIB),
+            .gb("min-free-gb")?
+            .unwrap_or_else(|| cfg.min_free_gb.saturating_mul(fit::GIB)),
         max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
         threads: a
             .num("threads")?
@@ -803,8 +810,9 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
     no_positionals(&a, None)?;
     let cfg = config::load();
     print_warnings(&cfg);
-    let h = check::run(
-        a.num("min-free-gb")?.unwrap_or(cfg.min_free_gb),
+    let h = check::run_with_min_free_bytes(
+        a.gb("min-free-gb")?
+            .unwrap_or_else(|| cfg.min_free_gb.saturating_mul(fit::GIB)),
         usize::try_from(a.num("max-worktrees")?.unwrap_or(cfg.max_worktrees as u64))
             .unwrap_or(usize::MAX),
         &cfg.adapters,
@@ -1027,5 +1035,42 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_strings(slice: &[&str]) -> Vec<String> {
+        slice.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn cli_gb_option_accepts_decimals_and_refuses_bad_values() {
+        let args = parse(
+            &to_strings(&["--need", "0.5", "--min-free-gb", "1.5"]),
+            &["need", "min-free-gb"],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(args.gb("need").unwrap(), Some(fit::GIB / 2));
+        assert_eq!(
+            args.gb("min-free-gb").unwrap(),
+            Some(fit::GIB + fit::GIB / 2)
+        );
+
+        let huge = parse(&to_strings(&["--free", "1e30"]), &["free"], &[]).unwrap();
+        assert_eq!(huge.gb("free").unwrap(), Some(u64::MAX));
+
+        for bad in ["-0.5", "nan", "inf", "abc"] {
+            let parsed = parse(&to_strings(&["--need", bad]), &["need"], &[]).unwrap();
+            let err = parsed.gb("need").unwrap_err();
+            assert!(err.contains("--need"), "unexpected error: {err}");
+        }
+
+        // Whole-number counts still reject decimals.
+        let count = parse(&to_strings(&["--worktrees", "0.5"]), &["worktrees"], &[]).unwrap();
+        assert!(count.num("worktrees").is_err());
     }
 }
