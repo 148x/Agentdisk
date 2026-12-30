@@ -11,6 +11,7 @@ use crate::paths::{self, canon, display};
 use crate::projects;
 use crate::size::{self, human};
 use crate::sys;
+use crate::util;
 use std::path::{Path, PathBuf};
 
 pub const GIB: u64 = 1024 * 1024 * 1024;
@@ -242,8 +243,9 @@ pub fn render(f: &Fit) -> String {
     }
     if !f.fits() {
         out.push_str(&format!(
-            "\nFree {} first: agentdisk plan -p <projects folder> --free {}\n",
+            "\nFree {} first: {} plan -p <projects folder> --free {}\n",
             human(f.short()),
+            util::cmd(),
             short_gib(f)
         ));
     }

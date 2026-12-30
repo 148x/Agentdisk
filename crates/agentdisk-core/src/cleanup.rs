@@ -874,8 +874,9 @@ pub fn check_plan_id(id: &str) -> Result<(), String> {
 pub fn load(id: &str) -> Result<Plan, String> {
     let dir = plans_dir();
     let id = if id == "latest" {
+        let none = || format!("no plans yet; run `{} plan` first", util::cmd());
         fs::read_dir(&dir)
-            .map_err(|_| "no plans yet; run `agentdisk plan` first".to_string())?
+            .map_err(|_| none())?
             .flatten()
             .filter_map(|entry| {
                 if !entry.file_type().ok()?.is_file() {
@@ -888,7 +889,7 @@ pub fn load(id: &str) -> Result<Plan, String> {
             })
             .max()
             .map(|(_, id)| id)
-            .ok_or("no plans yet; run `agentdisk plan` first")?
+            .ok_or_else(none)?
     } else {
         id.to_string()
     };
@@ -1118,8 +1119,9 @@ pub fn plans_to_json(plans: &[PlanSummary]) -> Value {
 }
 
 pub fn render_plans(plans: &[PlanSummary]) -> String {
+    let cmd = util::cmd();
     if plans.is_empty() {
-        return "No saved plans. Make one with: agentdisk plan\n".into();
+        return format!("No saved plans. Make one with: {cmd} plan\n");
     }
     let now = size::now_secs();
     let rows: Vec<Vec<String>> = plans
@@ -1131,7 +1133,7 @@ pub fn render_plans(plans: &[PlanSummary]) -> String {
             }
             let created = (p.created > 0).then(|| now.saturating_sub(p.created) / 86_400);
             let state = if p.state.split(", ").any(|s| s == "applied") {
-                format!("{} (restore with: agentdisk restore {})", p.state, p.id)
+                format!("{} (restore with: {cmd} restore {})", p.state, p.id)
             } else {
                 p.state.clone()
             };
@@ -1156,6 +1158,7 @@ pub fn render_plan(p: &Plan, path: Option<&Path>) -> String {
 }
 
 pub fn render_plan_with_paths(p: &Plan, path: Option<&Path>, full_paths: bool) -> String {
+    let cmd = util::cmd();
     let mut out = format!("agentdisk plan {}\n", p.id);
     out.push_str("This is only a plan. Nothing was moved or deleted.\n\n");
     if let Some(g) = &p.goal {
@@ -1171,20 +1174,20 @@ pub fn render_plan_with_paths(p: &Plan, path: Option<&Path>, full_paths: bool) -
             )
         } else {
             format!(
-                "  Not reached: only {} is safe to clean, {} short. See SKIPPED and `agentdisk advise`.\n",
+                "  Not reached: only {} is safe to clean, {} short. See SKIPPED and `{cmd} advise`.\n",
                 human(p.total()),
                 human(g.bytes - p.total())
             )
         });
         if !p.items.is_empty() {
             out.push_str(&format!(
-                "  Quarantine is on the same drive, so the space comes back after `agentdisk purge --plan {} --older-than 0`.\n",
+                "  Quarantine is on the same drive, so the space comes back after `{cmd} purge --plan {} --older-than 0`.\n",
                 p.id
             ));
         }
         if g.quarantined > 0 {
             out.push_str(&format!(
-                "  Earlier cleanups still hold {} in quarantine; `agentdisk purge` frees that first.\n",
+                "  Earlier cleanups still hold {} in quarantine; `{cmd} purge` frees that first.\n",
                 human(g.quarantined)
             ));
         }
@@ -1263,13 +1266,13 @@ pub fn render_plan_with_paths(p: &Plan, path: Option<&Path>, full_paths: bool) -
     }
     if !p.items.is_empty() {
         out.push_str(&format!(
-            "\nTo apply, a human runs in a terminal:\n  agentdisk apply {}\nand types the code {} to confirm.\nItems go to quarantine first; `agentdisk restore {}` brings them back.\n",
+            "\nTo apply, a human runs in a terminal:\n  {cmd} apply {}\nand types the code {} to confirm.\nItems go to quarantine first; `{cmd} restore {}` brings them back.\n",
             p.id,
             p.code(),
             p.id
         ));
         out.push_str(&format!(
-            "To move selected items, use `agentdisk apply {} --only 1` with the numbers you want.\n",
+            "To move selected items, use `{cmd} apply {} --only 1` with the numbers you want.\n",
             p.id
         ));
     }
@@ -1848,7 +1851,10 @@ pub fn render_quarantine() -> String {
         &rows,
         &[2, 3],
     ));
-    out.push_str("\nRestore: agentdisk restore <plan>   Delete for good: agentdisk purge\n");
+    let cmd = util::cmd();
+    out.push_str(&format!(
+        "\nRestore: {cmd} restore <plan>   Delete for good: {cmd} purge\n"
+    ));
     out
 }
 

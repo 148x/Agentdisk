@@ -620,9 +620,10 @@ pub fn render_view(r: &Report, view: &View) -> String {
             out.push_str(&format!("  - {w}\n"));
         }
     }
-    out.push_str(
-        "\nNext: `agentdisk advise` for savings tips, `agentdisk plan` for a safe cleanup plan.\n",
-    );
+    let cmd = util::cmd();
+    out.push_str(&format!(
+        "\nNext: `{cmd} advise` for savings tips, `{cmd} plan` for a safe cleanup plan.\n"
+    ));
     out
 }
 

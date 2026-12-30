@@ -127,7 +127,7 @@ pub fn tools() -> Value {
         tool(
             "agentdisk_plan",
             "Make a cleanup plan",
-            "Make a cleanup plan and save it. With free_gb it plans only what is needed to free that much, the cheapest to rebuild first. Nothing is moved or deleted. Only a human can apply it, in a terminal, with `agentdisk apply <id>` and a confirmation code. Tell the user the command; never try to run it yourself.",
+            "Make a cleanup plan and save it. With free_gb it plans only what is needed to free that much, the cheapest to rebuild first. Nothing is moved or deleted. Only a human can apply it, in a terminal, with the apply command that the plan shows and a confirmation code. Tell the user that command; never try to run it yourself.",
             vec![
                 ("projects", projects_schema()),
                 ("free_gb", num("Free this many GiB and leave the rest alone (default: plan everything that is safe).")),

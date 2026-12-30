@@ -1,6 +1,6 @@
 {
   "name": "agentdisk",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Disk report and safe cleanup for AI coding agents.",
   "contextFileName": "AGENTS.md",
   "mcpServers": {

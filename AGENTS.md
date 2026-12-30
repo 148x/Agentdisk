@@ -26,7 +26,7 @@ agentdisk reports disk space used by AI coding agents and dev projects, and make
 - Rust workspace, no external crates. `./scripts/check.sh` (or `.\scripts\check.ps1` on Windows) runs fmt, clippy, tests and a smoke test; all must pass.
 - Agent knowledge lives in `crates/agentdisk-core/adapters/*.toml`. To support a new agent, add a file there and to the `BUILTIN` list in `adapters.rs`.
 - `./scripts/test-install.sh` tests the install scripts against a release made from your local build.
-- A higher version on `main` makes the release by itself, on GitHub and npm. Change it in `Cargo.toml`, `Cargo.lock`, `crates/agentdisk-cli/Cargo.toml`, both files in `.claude-plugin/`, `gemini-extension.json`, `npm/package.json` and `server.json`; a test checks that they agree.
+- A higher version on `main` makes the release by itself, on GitHub and npm, and then lists it in the MCP Registry (`.github/workflows/mcp-registry.yml`). Change it in `Cargo.toml`, `Cargo.lock`, `crates/agentdisk-cli/Cargo.toml`, both files in `.claude-plugin/`, `gemini-extension.json`, `npm/package.json` and `server.json`; a test checks that they agree.
 - Scanning must never write. Cleanup must stay plan → quarantine → purge.
 
 ## Commits and pull requests

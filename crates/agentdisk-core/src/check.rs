@@ -6,6 +6,7 @@ use crate::paths::{self, display};
 use crate::scan;
 use crate::size::human;
 use crate::sys;
+use crate::util;
 use std::path::{Path, PathBuf};
 
 /// Free space at one folder.
@@ -78,8 +79,9 @@ pub fn run(
     }
     let total: usize = per_agent.iter().map(|x| x.1).sum();
     if total > max_worktrees {
+        let cmd = util::cmd();
         warnings.push(format!(
-            "{total} agent worktrees on disk. Run `agentdisk plan` to see which are safe to clean."
+            "{total} agent worktrees on disk. Run `{cmd} plan` to see which are safe to clean."
         ));
     }
     Health {
@@ -95,9 +97,10 @@ fn low_space_warning(free: u64, min_free_gb: u64, at: Option<&Path>) -> Option<S
     let place = at
         .map(|p| format!(" at {}", display(p)))
         .unwrap_or_default();
+    let cmd = util::cmd();
     (free < min_free_gb.saturating_mul(1024 * 1024 * 1024)).then(|| {
         format!(
-            "Low disk space: {} free{place}. Run `agentdisk scan` to see what agents left behind.",
+            "Low disk space: {} free{place}. Run `{cmd} scan` to see what agents left behind.",
             human(free)
         )
     })

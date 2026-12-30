@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v agentdisk >/dev/null 2>&1; then agentdisk check --quiet || true; else echo 'The agentdisk plugin needs the agentdisk program, which is not on PATH. Offer the user to install it: https://github.com/laaielichter/Agentdisk#install'; fi",
+            "command": "if command -v agentdisk >/dev/null 2>&1; then agentdisk check --quiet || true; else echo 'The agentdisk plugin needs the agentdisk program, which is not on PATH. Offer the user to install it, with Node.js: npm install -g @laaielichter/agentdisk, or see https://github.com/laaielichter/Agentdisk#install'; fi",
             "timeout": 15
           }
         ]

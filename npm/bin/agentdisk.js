@@ -31,7 +31,12 @@ try {
   try { chmodSync(file, 0o755); } catch { /* the start below reports it */ }
 }
 
-const child = spawn(file, process.argv.slice(2), { stdio: 'inherit' });
+// npx keeps packages in a folder named _npx and adds no `agentdisk` command, so hints must name npx.
+const env = { ...process.env };
+if (import.meta.url.includes('/_npx/')) env.AGENTDISK_NPX = '1';
+else delete env.AGENTDISK_NPX;
+
+const child = spawn(file, process.argv.slice(2), { stdio: 'inherit', env });
 child.on('error', (error) => fail(`cannot start ${file}: ${error.message}`));
 // Ctrl+C reaches the program directly; stay alive until it has ended, and pass on a stop from a client.
 process.on('SIGINT', () => {});
