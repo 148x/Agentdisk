@@ -4170,3 +4170,31 @@ fn explain_recognizes_electron_download_caches() {
     }
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_jetbrains_ide_caches() {
+    let h = tmp("jetbrains-caches");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/JetBrains")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/JetBrains")
+    } else {
+        h.join(".cache/JetBrains")
+    };
+    let entry = default_dir.join("IntelliJIdea2024.1/caches/content");
+    fs::create_dir_all(&entry).unwrap();
+    let out = bin(&h)
+        .env_remove("XDG_CACHE_HOME")
+        .arg("explain")
+        .arg(&entry)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Inside the JetBrains caches"), "{text}");
+    assert!(
+        text.contains("File > Invalidate Caches") && text.contains("Verdict: keep"),
+        "{text}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}

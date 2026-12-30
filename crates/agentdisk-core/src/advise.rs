@@ -297,6 +297,11 @@ pub fn known_caches() -> Vec<Cache> {
             }),
             "delete the folder; the next build downloads the tools again",
         ),
+        cache(
+            "JetBrains caches",
+            cache_dir("JetBrains", "JetBrains", "JetBrains"),
+            "delete old IDE version folders; for the current IDE use File > Invalidate Caches",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
