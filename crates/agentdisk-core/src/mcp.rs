@@ -376,6 +376,7 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
             adapter_dirs,
             max_depth: cfg.max_depth,
             agent_ids,
+            skip: cfg.skip_paths(),
             ..ScanOptions::default()
         })
     };

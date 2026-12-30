@@ -182,6 +182,8 @@ The comparison shows changes in free space and summary totals, plus the ten larg
 
 Use `keep = ["{home}/Projects/*/Library"]` in `config.toml` to keep folders visible in scans and out of cleanup. Plans also skip folders inside a kept path and parents that would move a kept folder. Relative keep paths start from the home directory. A saved plan checks the current keep list again when applied. If the configuration or a keep path cannot be read, cleanup skips the candidates and explains why.
 
+Use `skip = ["{home}/Archive"]` in `config.toml` to make scans pass folders by without entering or measuring them. The scan report and JSON say how many were skipped, and `explain` on such a folder says that it is skipped by the configuration.
+
 | Kind | Planned when… | Never when… |
 |---|---|---|
 | Agent worktrees | clean, idle 7+ days, unlocked, commits on a branch | uncommitted or untracked files, ignored files that are not build output (like `.env`), locked, main worktree |

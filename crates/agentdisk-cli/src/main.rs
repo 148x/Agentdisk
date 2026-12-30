@@ -258,6 +258,7 @@ fn scan_options(a: &Args, cfg: &config::Config) -> Result<ScanOptions, String> {
         max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
         agents: !a.has("no-agents"),
         agent_ids: a.many("agent"),
+        skip: cfg.skip_paths(),
     })
 }
 
@@ -300,7 +301,7 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         &["json", "no-agents", "full-paths", "markdown"],
     )?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--agent <id>]... [--json] [--markdown] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--markdown prints Markdown tables with home folders shown as ~ for sharing.\n--agent limits the report to the chosen agents; repeat it for several. Unknown ids exit 2 with the known ids.")?;
+        outln!("agentdisk scan [-p <dir>]... [--agent <id>]... [--json] [--markdown] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--markdown prints Markdown tables with home folders shown as ~ for sharing.\n--agent limits the report to the chosen agents; repeat it for several. Unknown ids exit 2 with the known ids.\nFolders under skip in config.toml are not entered or measured.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -1067,6 +1068,7 @@ fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
         cfg.projects.iter().map(|p| display(p)).collect::<Vec<_>>()
     )?;
     outln!("keep: {:?}", cfg.keep)?;
+    outln!("skip: {:?}", cfg.skip)?;
     outln!(
         "worktree_days = {}, build_days = {}, max_depth = {}",
         cfg.worktree_days,

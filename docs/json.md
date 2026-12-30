@@ -7,7 +7,7 @@ Read object fields by name and allow additional fields. Version 1 of each object
 ## `scan`
 
 ```json
-{"schema_version":1,"tool":"agentdisk","version":"0.3.1","generated":1700000000,"agents":[],"worktrees":[],"build_folders":[],"summary":{"agent_user_data_bytes":0,"agent_regenerable_bytes":0,"agent_other_bytes":0,"worktree_bytes":0,"worktree_reclaimable_bytes":0,"project_build_bytes":0,"project_build_reclaimable_bytes":0,"free_bytes":null,"total_bytes":null},"policies":{},"warnings":[]}
+{"schema_version":1,"tool":"agentdisk","version":"0.3.1","generated":1700000000,"agents":[],"worktrees":[],"build_folders":[],"summary":{"agent_user_data_bytes":0,"agent_regenerable_bytes":0,"agent_other_bytes":0,"worktree_bytes":0,"worktree_reclaimable_bytes":0,"project_build_bytes":0,"project_build_reclaimable_bytes":0,"free_bytes":null,"total_bytes":null},"policies":{},"warnings":[],"skipped_folders":0}
 ```
 
 `tool` and `version` identify the binary. `generated` is the report time. Each row below contains a `totals` object with the measurement fields described under `size`.
@@ -18,6 +18,7 @@ Read object fields by name and allow additional fields. Version 1 of each object
 - `build_folders` lists the path, folder name, ecosystem, project root, enclosing worktree if any, and rebuild instructions.
 - `summary` reports allocated agent data by class, allocated and reclaimable worktree and project build bytes, and free and total disk space. Project build totals exclude folders already counted in worktrees.
 - `policies` maps adapter IDs to policy descriptions. `warnings` lists problems encountered during the scan.
+- `skipped_folders` counts folders not entered or measured because of `skip` in `config.toml`. The text report prints the same count in one line when it is not zero.
 - `omitted` is only there with `--top` or `--min-mb` (MCP: `limit`, `min_mb`): for `agents`, `worktrees` and `build_folders`, the `count` and `allocated_bytes` of the rows left out. `summary` always counts everything.
 - `changes` is only there with `--compare`: `since` (time of the earlier scan), `summary` with `before_bytes`, `after_bytes` and `delta_bytes` per total, and the ten biggest changed `items` with `kind`, `label`, `path`, `status` (`new`, `gone`, `grown` or `shrunk`) and `bytes`.
 

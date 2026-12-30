@@ -20,6 +20,8 @@ pub struct ScanOptions {
     pub agents: bool,
     /// Adapter ids to scan. Empty means all agents.
     pub agent_ids: Vec<String>,
+    /// Folders to pass by without entering or measuring.
+    pub skip: Vec<PathBuf>,
 }
 
 impl Default for ScanOptions {
@@ -31,6 +33,7 @@ impl Default for ScanOptions {
             max_depth: 6,
             agents: true,
             agent_ids: Vec::new(),
+            skip: Vec::new(),
         }
     }
 }
@@ -84,6 +87,8 @@ pub struct Report {
     pub warnings: Vec<String>,
     pub disk: Option<(u64, u64)>,
     pub projects: Vec<PathBuf>,
+    /// Configured skip folders that were passed by.
+    pub skipped_folders: usize,
 }
 
 pub fn key(p: &Path) -> String {
@@ -177,15 +182,29 @@ pub fn run(opts: &ScanOptions) -> Report {
 
     let selected: HashSet<&str> = opts.agent_ids.iter().map(String::as_str).collect();
     let keep_agent = |id: &str| selected.is_empty() || selected.contains(id);
+    let skips = projects::SkipList::new(&opts.skip);
+    let mut skipped: HashSet<String> = HashSet::new();
 
     // 1. Agent data folders.
     let mut adapter_worktree_dirs: Vec<PathBuf> = Vec::new();
     for a in adapters.iter().filter(|a| keep_agent(&a.id)) {
         for e in a.paths.iter().filter(|e| e.applies_here()) {
             match e.kind {
-                Kind::Worktree => adapter_worktree_dirs.extend(e.worktree_dirs()),
+                Kind::Worktree => {
+                    for dir in e.worktree_dirs() {
+                        if let Some(entry) = skips.matched(&dir) {
+                            skipped.insert(key(entry));
+                        } else {
+                            adapter_worktree_dirs.push(dir);
+                        }
+                    }
+                }
                 Kind::Dir if opts.agents => {
                     for p in paths::expand(&e.template) {
+                        if let Some(entry) = skips.matched(&p) {
+                            skipped.insert(key(entry));
+                            continue;
+                        }
                         match size::measure(&p, opts.threads) {
                             Ok(t) => report.agents.push(AgentItem {
                                 adapter: a.id.clone(),
@@ -234,7 +253,10 @@ pub fn run(opts: &ScanOptions) -> Report {
         }
     }
     roots.extend(adapter_worktree_dirs.iter().cloned());
-    let scan = projects::walk(&roots, opts.max_depth);
+    let scan = projects::walk_with_skip(&roots, opts.max_depth, &skips);
+    for p in &scan.skipped {
+        skipped.insert(key(p));
+    }
 
     // 3. Worktrees, via git.
     let have_git = git::available();
@@ -265,6 +287,11 @@ pub fn run(opts: &ScanOptions) -> Report {
         }
         for w in git::worktrees(&repo) {
             if w.is_main || w.bare || !seen_wt.insert(key(&w.path)) {
+                continue;
+            }
+            if let Some(entry) = skips.matched(&w.path) {
+                skipped.insert(key(entry));
+                excluded_wt.push(key(&w.path));
                 continue;
             }
             let agent = agent_for_path(&adapters, &w.path);
@@ -299,6 +326,11 @@ pub fn run(opts: &ScanOptions) -> Report {
     }
     for o in orphans {
         if !seen_wt.insert(key(&o)) {
+            continue;
+        }
+        if let Some(entry) = skips.matched(&o) {
+            skipped.insert(key(entry));
+            excluded_wt.push(key(&o));
             continue;
         }
         let agent = agent_for_path(&adapters, &o);
@@ -342,6 +374,10 @@ pub fn run(opts: &ScanOptions) -> Report {
         {
             continue;
         }
+        if let Some(entry) = skips.matched(&e.path) {
+            skipped.insert(key(entry));
+            continue;
+        }
         let worktree = wt_keys
             .iter()
             .find(|(wk, _)| k.starts_with(&format!("{wk}/")))
@@ -361,6 +397,7 @@ pub fn run(opts: &ScanOptions) -> Report {
 
     report.adapters = adapters;
     report.warnings = warnings;
+    report.skipped_folders = skipped.len();
     report
 }
 
@@ -491,10 +528,21 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
     )
 }
 
+/// Says that the numbers leave out the folders under `skip`.
+fn skipped_note(r: &Report) -> String {
+    match r.skipped_folders {
+        0 => String::new(),
+        1 => "Skipped 1 folder listed under skip in config.toml.\n".into(),
+        n => format!("Skipped {n} folders listed under skip in config.toml.\n"),
+    }
+}
+
 pub fn render_view(r: &Report, view: &View) -> String {
     let built = build_view(r, view, RenderKind::Text);
     let mut out = format!("agentdisk scan — {}\n", util::datetime(r.generated));
-    out.push_str("Read-only. Nothing was changed.\n\n");
+    out.push_str("Read-only. Nothing was changed.\n");
+    out.push_str(&skipped_note(r));
+    out.push('\n');
 
     out.push_str("AGENT & TOOL DATA\n");
     if r.agents.is_empty() {
@@ -596,8 +644,9 @@ pub fn render_view(r: &Report, view: &View) -> String {
 pub fn render_markdown_view(r: &Report, view: &View) -> String {
     let built = build_view(r, view, RenderKind::Markdown);
     let mut out = format!(
-        "# agentdisk scan — {}\n\nRead-only. Nothing was changed.\n\n",
-        util::datetime(r.generated)
+        "# agentdisk scan — {}\n\nRead-only. Nothing was changed.\n{}\n",
+        util::datetime(r.generated),
+        skipped_note(r)
     );
 
     out.push_str("## AGENT & TOOL DATA\n\n");
@@ -1051,6 +1100,7 @@ pub fn to_json_view(r: &Report, view: &View) -> Value {
                 .collect::<Vec<_>>()
                 .into(),
         ),
+        ("skipped_folders", r.skipped_folders.into()),
     ];
     if view.limit.is_some() || view.min_bytes > 0 {
         fields.push((

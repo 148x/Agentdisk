@@ -735,6 +735,106 @@ fn scan_agent_limits_data_and_worktrees_and_rejects_unknown_ids() {
 }
 
 #[test]
+fn skip_config_leaves_folders_out_of_scans_and_explains_them() {
+    let h = tmp("skip-config");
+    let projects = h.join("projects");
+    for name in ["keepme", "archive"] {
+        let project = projects.join(name);
+        fs::create_dir_all(project.join("node_modules/dep")).unwrap();
+        fs::write(project.join("package.json"), "{}").unwrap();
+        fs::write(project.join("node_modules/dep/file"), vec![b'x'; 4096]).unwrap();
+    }
+    let archive = projects.join("archive");
+    fs::create_dir_all(h.join("agentdisk")).unwrap();
+    fs::write(
+        h.join("agentdisk/config.toml"),
+        format!(
+            "skip = [\"{}\"]\n",
+            agentdisk_core::paths::slashed(&agentdisk_core::paths::canon(&archive))
+        ),
+    )
+    .unwrap();
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            projects.to_str().unwrap(),
+            "--no-agents",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let report = agentdisk_core::json::parse(&out).unwrap();
+    let builds = report.get("build_folders").unwrap().as_arr().unwrap();
+    assert_eq!(builds.len(), 1, "{out}");
+    assert!(builds[0]
+        .get("path")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .contains("keepme"));
+    assert_eq!(report.get("skipped_folders").unwrap().as_u64(), Some(1));
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            projects.to_str().unwrap(),
+            "-p",
+            archive.to_str().unwrap(),
+            "--no-agents",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Skipped 1 folder listed under skip in config.toml."),
+        "{out}"
+    );
+    assert!(!out.contains("archive"), "{out}");
+    assert!(out.contains("keepme"), "{out}");
+
+    for path in [&archive, &archive.join("node_modules")] {
+        let (code, out, err) = run(&h, &["explain", path.to_str().unwrap(), "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let explained = agentdisk_core::json::parse(&out).unwrap();
+        assert_eq!(
+            explained.get("verdict").unwrap().as_str(),
+            Some("keep"),
+            "{out}"
+        );
+        assert!(
+            explained
+                .get("reason")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .contains("skip"),
+            "{out}"
+        );
+        assert!(out.contains("Skipped by the skip list"), "{out}");
+        let (code, out, err) = run(&h, &["explain", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("Skipped by the skip list"), "{out}");
+        assert!(out.contains("Verdict: keep"), "{out}");
+    }
+
+    fs::write(h.join("agentdisk/config.toml"), "skip = 5\n").unwrap();
+    let (code, out, err) = run(
+        &h,
+        &["scan", "-p", projects.to_str().unwrap(), "--no-agents"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("config.toml: skip must be a list of folders"),
+        "{err}"
+    );
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn size_command() {
     let h = tmp("size");
     fs::write(h.join("f"), vec![0u8; 3000]).unwrap();
