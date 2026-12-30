@@ -85,7 +85,7 @@ CLEAN UP (always reversible first):
 
 OTHER:
     mcp         Run as an MCP server on stdio (read-only tools + plan)
-    config      Show config path (--init writes an example)
+    config      Show config path (--init writes an example, set changes one value)
 
 COMMON OPTIONS:
     -p, --projects <dir>   Folder with repositories (repeatable; or set in config)
@@ -908,7 +908,25 @@ fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
 fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
     let a = parse(rest, &[], &["init"])?;
     if a.has("help") {
-        outln!("agentdisk config [--init]\n\nShow configuration paths and settings. --init writes an example file.")?;
+        outln!("agentdisk config [--init]\nagentdisk config set <key> <value>\n\nShow configuration paths and settings. --init writes an example file.\nset changes one setting in config.toml and keeps the rest of the file.\nKeys: projects, keep, worktree_days, build_days, max_depth, min_free_gb,\nmax_worktrees, adapters. Values use TOML syntax; lists look like \'[\"path\"]\'.\nUnknown keys and wrong values are refused and leave the file untouched.")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if a.pos.first().map(String::as_str) == Some("set") {
+        if a.has("init") {
+            return Err("--init cannot be combined with set".to_string().into());
+        }
+        if a.pos.len() != 3 {
+            return Err("usage: agentdisk config set <key> <value>"
+                .to_string()
+                .into());
+        }
+        config::set_value(&a.pos[1], &a.pos[2])?;
+        outln!(
+            "Set {} = {} in {}",
+            a.pos[1],
+            a.pos[2].trim(),
+            display(&config::path())
+        )?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
