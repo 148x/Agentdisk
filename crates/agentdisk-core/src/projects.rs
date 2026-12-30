@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: ".terraform",
+        ecosystem: "terraform",
+        markers: &["*.tf"],
+        editor: None,
+        rebuild: "terraform init",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -560,5 +567,21 @@ mod tests {
                 rule.markers
             );
         }
+    }
+
+    #[test]
+    fn recognizes_terraform_dir_with_marker_only() {
+        let root = temp_dir("eco_terraform-folder");
+        let project = root.join("project");
+        fs::create_dir_all(project.join(".terraform/cache")).unwrap();
+        fs::write(project.join("main.tf"), "").unwrap();
+        let marked = crate::paths::canon(&project.join(".terraform"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "terraform");
+        assert_eq!(rule.rebuild, "terraform init");
+        let unmarked = root.join("notes/.terraform");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
