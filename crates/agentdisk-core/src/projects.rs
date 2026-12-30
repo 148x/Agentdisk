@@ -376,6 +376,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "automatic",
     },
+    EcoRule {
+        dir: ".cache",
+        ecosystem: "gatsby",
+        markers: &["gatsby-config.js", "gatsby-config.ts", "gatsby-config.mjs"],
+        editor: None,
+        rebuild: "gatsby build",
+    },
 ];
 
 /// Folder names never descended into while walking.
