@@ -66,6 +66,10 @@ jobs:
     if: needs.version.outputs.release == 'true'
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -101,6 +105,10 @@ jobs:
           else
             tar czf $name.tar.gz $name
           fi
+      - name: Attest the archive
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.*z*
       - uses: actions/upload-artifact@v4
         with:
           name: agentdisk-${{ matrix.target }}
