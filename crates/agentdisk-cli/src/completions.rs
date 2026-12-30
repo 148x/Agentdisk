@@ -280,6 +280,7 @@ static COMMANDS: &[CommandSpec] = &[
                 "Apply only these item numbers",
             ),
             takes("--skip", None, ValueKind::Arg, "Skip these item numbers"),
+            flag("--pick", None, "Choose items interactively in the terminal"),
             flag("--dry-run", None, "Check without moving files"),
             HELP,
         ],
