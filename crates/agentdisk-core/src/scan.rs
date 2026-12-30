@@ -440,39 +440,20 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
 }
 
 pub fn render_view(r: &Report, view: &View) -> String {
-    let full_paths = view.full_paths;
-    let (agents, agents_omitted) = view.select(&r.agents, |a| a.totals.allocated_bytes);
-    let (worktrees, worktrees_omitted) = view.select(&r.worktrees, |w| w.totals.allocated_bytes);
-    let (eco, eco_omitted) = view.select(&r.eco, |e| e.totals.allocated_bytes);
-    let now = r.generated;
-    let mut out = format!("agentdisk scan — {}\n", util::datetime(now));
+    let built = build_view(r, view, RenderKind::Text);
+    let mut out = format!("agentdisk scan — {}\n", util::datetime(r.generated));
     out.push_str("Read-only. Nothing was changed.\n\n");
 
     out.push_str("AGENT & TOOL DATA\n");
     if r.agents.is_empty() {
         out.push_str("  No agent or tool data found.\n");
     } else {
-        let mut rows = agents;
-        rows.sort_by_key(|x| std::cmp::Reverse(x.totals.allocated_bytes));
-        let rows: Vec<Vec<String>> = rows
-            .iter()
-            .map(|a| {
-                vec![
-                    a.agent.clone(),
-                    a.what.clone() + if a.documented { "" } else { " *" },
-                    a.class.to_string(),
-                    human(a.totals.allocated_bytes),
-                    util::age(a.totals.idle_days(now)),
-                    util::table_path(&a.path, 60, full_paths),
-                ]
-            })
-            .collect();
         out.push_str(&table(
-            &["Agent", "What", "Class", "On disk", "Idle", "Path"],
-            &rows,
-            &[3, 4],
+            &built.agents.headers,
+            &built.agents.rows,
+            &built.agents.right,
         ));
-        out.push_str(&agents_omitted.line());
+        out.push_str(&built.agents_omitted.line());
         out.push_str("  * = undocumented location, report only.\n");
     }
 
@@ -486,87 +467,30 @@ pub fn render_view(r: &Report, view: &View) -> String {
             out.push_str("  No extra worktrees found.\n");
         }
     } else {
-        let rows: Vec<Vec<String>> = worktrees
-            .iter()
-            .map(|w| {
-                vec![
-                    w.agent.clone(),
-                    w.repo
-                        .as_ref()
-                        .and_then(|p| p.file_name())
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "?".into()),
-                    w.branch.clone().unwrap_or_else(|| "-".into()),
-                    util::age(w.totals.idle_days(now)),
-                    human(w.totals.allocated_bytes),
-                    human(w.totals.reclaimable_bytes),
-                    wt_status(w),
-                    util::table_path(&w.path, 50, full_paths),
-                ]
-            })
-            .collect();
         out.push_str(&table(
-            &[
-                "Agent",
-                "Repo",
-                "Branch",
-                "Idle",
-                "On disk",
-                "Reclaimable",
-                "Status",
-                "Path",
-            ],
-            &rows,
-            &[3, 4, 5],
+            &built.worktrees.headers,
+            &built.worktrees.rows,
+            &built.worktrees.right,
         ));
-        out.push_str(&worktrees_omitted.line());
+        out.push_str(&built.worktrees_omitted.line());
     }
 
     out.push_str(&format!("\nDEPENDENCY & BUILD FOLDERS ({})\n", r.eco.len()));
     if r.eco.is_empty() {
         out.push_str("  None found.\n");
     } else {
-        let most = view.limit.unwrap_or(40);
-        let rows: Vec<Vec<String>> = eco
-            .iter()
-            .take(most)
-            .map(|e| {
-                vec![
-                    e.rule.dir.to_string(),
-                    e.rule.ecosystem.to_string(),
-                    if e.worktree.is_some() {
-                        "worktree"
-                    } else {
-                        "project"
-                    }
-                    .to_string(),
-                    util::age(e.totals.idle_days(now)),
-                    human(e.totals.allocated_bytes),
-                    human(e.totals.reclaimable_bytes),
-                    util::table_path(&e.path, 60, full_paths),
-                ]
-            })
-            .collect();
         out.push_str(&table(
-            &[
-                "Folder",
-                "Type",
-                "In",
-                "Idle",
-                "On disk",
-                "Reclaimable",
-                "Path",
-            ],
-            &rows,
-            &[3, 4, 5],
+            &built.eco.headers,
+            &built.eco.rows,
+            &built.eco.right,
         ));
-        if eco.len() > most {
+        if built.eco_undisplayed > 0 {
             out.push_str(&format!(
                 "  … and {} more (use --json for all)\n",
-                eco.len() - most
+                built.eco_undisplayed
             ));
         }
-        out.push_str(&eco_omitted.line());
+        out.push_str(&built.eco_omitted.line());
     }
 
     let s = summary(r);
@@ -595,23 +519,11 @@ pub fn render_view(r: &Report, view: &View) -> String {
         ));
     }
 
-    let present: HashSet<&str> = r
-        .agents
-        .iter()
-        .map(|a| a.adapter.as_str())
-        .chain(r.worktrees.iter().map(|w| w.agent.as_str()))
-        .collect();
-    let policies: Vec<String> = r
-        .adapters
-        .iter()
-        .filter(|a| present.contains(a.id.as_str()))
-        .filter_map(|a| a.policy.as_ref().map(|p| format!("  {}: {p}", a.name)))
-        .collect();
+    let policies = policies(r);
     if !policies.is_empty() {
         out.push_str("\nWHAT YOUR AGENTS CLEAN UP THEMSELVES\n");
         for p in policies {
-            out.push_str(&p);
-            out.push('\n');
+            out.push_str(&format!("  {p}\n"));
         }
     }
     if !r.warnings.is_empty() {
@@ -625,6 +537,314 @@ pub fn render_view(r: &Report, view: &View) -> String {
         "\nNext: `{cmd} advise` for savings tips, `{cmd} plan` for a safe cleanup plan.\n"
     ));
     out
+}
+
+/// Markdown report for pasting into issues and chats. Home folders show as `~`
+/// and pipes in table cells are escaped.
+pub fn render_markdown_view(r: &Report, view: &View) -> String {
+    let built = build_view(r, view, RenderKind::Markdown);
+    let mut out = format!(
+        "# agentdisk scan — {}\n\nRead-only. Nothing was changed.\n\n",
+        util::datetime(r.generated)
+    );
+
+    out.push_str("## AGENT & TOOL DATA\n\n");
+    if r.agents.is_empty() {
+        out.push_str("_No agent or tool data found._\n");
+    } else {
+        out.push_str(&markdown_table(&built.agents));
+        out.push_str(&markdown_omitted(built.agents_omitted));
+        out.push_str("\n_* = undocumented location, report only._\n");
+    }
+
+    out.push_str(&format!("\n## WORKTREES ({})\n\n", r.worktrees.len()));
+    if r.worktrees.is_empty() {
+        if r.projects.is_empty() {
+            out.push_str(
+                "_None in agent folders. Add `--projects <folder>` to scan your repositories too._\n",
+            );
+        } else {
+            out.push_str("_No extra worktrees found._\n");
+        }
+    } else {
+        out.push_str(&markdown_table(&built.worktrees));
+        out.push_str(&markdown_omitted(built.worktrees_omitted));
+    }
+
+    out.push_str(&format!(
+        "\n## DEPENDENCY & BUILD FOLDERS ({})\n\n",
+        r.eco.len()
+    ));
+    if r.eco.is_empty() {
+        out.push_str("_None found._\n");
+    } else {
+        out.push_str(&markdown_table(&built.eco));
+        if built.eco_undisplayed > 0 {
+            out.push_str(&format!(
+                "\n_… and {} more (use `--json` for all)_\n",
+                built.eco_undisplayed
+            ));
+        }
+        out.push_str(&markdown_omitted(built.eco_omitted));
+    }
+
+    let s = summary(r);
+    out.push_str("\n## SUMMARY\n\n");
+    out.push_str(&format!(
+        "- Agent data: {} user data, {} regenerable, {} other\n",
+        human(s.agent_user),
+        human(s.agent_regen),
+        human(s.agent_other)
+    ));
+    out.push_str(&format!(
+        "- Worktrees: {} on disk, {} reclaimable\n",
+        human(s.worktrees),
+        human(s.worktree_reclaim)
+    ));
+    out.push_str(&format!(
+        "- Build/deps (projects): {} on disk, {} reclaimable\n",
+        human(s.eco_outside),
+        human(s.eco_outside_reclaim)
+    ));
+    if let Some((free, total)) = r.disk {
+        out.push_str(&format!(
+            "- Free on home drive: {} of {}\n",
+            human(free),
+            human(total)
+        ));
+    }
+
+    let policies = policies(r);
+    if !policies.is_empty() {
+        out.push_str("\n## WHAT YOUR AGENTS CLEAN UP THEMSELVES\n\n");
+        for p in policies {
+            out.push_str(&format!("- {}\n", markdown_cell(&p)));
+        }
+    }
+    if !r.warnings.is_empty() {
+        out.push_str("\n## WARNINGS\n\n");
+        for w in &r.warnings {
+            out.push_str(&format!("- {}\n", markdown_cell(w)));
+        }
+    }
+    let cmd = util::cmd();
+    out.push_str(&format!(
+        "\nNext: `{cmd} advise` for savings tips, `{cmd} plan` for a safe cleanup plan.\n"
+    ));
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RenderKind {
+    Text,
+    Markdown,
+}
+
+struct Section {
+    headers: Vec<&'static str>,
+    right: Vec<usize>,
+    rows: Vec<Vec<String>>,
+}
+
+struct BuiltView {
+    agents: Section,
+    agents_omitted: Omitted,
+    worktrees: Section,
+    worktrees_omitted: Omitted,
+    eco: Section,
+    eco_omitted: Omitted,
+    eco_undisplayed: usize,
+}
+
+fn tilde_path(path: &Path, home: &Path) -> Option<String> {
+    let rest = path.strip_prefix(home).ok()?;
+    let tail = display(rest);
+    if tail.is_empty() {
+        Some("~".into())
+    } else {
+        Some(format!("~{}{tail}", std::path::MAIN_SEPARATOR))
+    }
+}
+
+fn markdown_path(path: &Path) -> String {
+    let home = paths::home();
+    if let Some(p) = tilde_path(path, &home) {
+        return p;
+    }
+    if let Ok(canon) = std::fs::canonicalize(&home) {
+        if let Some(p) = tilde_path(path, &canon) {
+            return p;
+        }
+    }
+    display(path)
+}
+
+fn path_cell(path: &Path, max: usize, full_paths: bool, kind: RenderKind) -> String {
+    match kind {
+        RenderKind::Text => util::table_path(path, max, full_paths),
+        RenderKind::Markdown => markdown_path(path),
+    }
+}
+
+fn build_view(r: &Report, view: &View, kind: RenderKind) -> BuiltView {
+    let now = r.generated;
+    let full_paths = view.full_paths;
+    let (agents, agents_omitted) = view.select(&r.agents, |a| a.totals.allocated_bytes);
+    let (worktrees, worktrees_omitted) = view.select(&r.worktrees, |w| w.totals.allocated_bytes);
+    let (eco, eco_omitted) = view.select(&r.eco, |e| e.totals.allocated_bytes);
+
+    let mut agent_rows = agents;
+    agent_rows.sort_by_key(|x| std::cmp::Reverse(x.totals.allocated_bytes));
+    let agents = Section {
+        headers: vec!["Agent", "What", "Class", "On disk", "Idle", "Path"],
+        right: vec![3, 4],
+        rows: agent_rows
+            .iter()
+            .map(|a| {
+                vec![
+                    a.agent.clone(),
+                    a.what.clone() + if a.documented { "" } else { " *" },
+                    a.class.to_string(),
+                    human(a.totals.allocated_bytes),
+                    util::age(a.totals.idle_days(now)),
+                    path_cell(&a.path, 60, full_paths, kind),
+                ]
+            })
+            .collect(),
+    };
+
+    let worktrees = Section {
+        headers: vec![
+            "Agent",
+            "Repo",
+            "Branch",
+            "Idle",
+            "On disk",
+            "Reclaimable",
+            "Status",
+            "Path",
+        ],
+        right: vec![3, 4, 5],
+        rows: worktrees
+            .iter()
+            .map(|w| {
+                vec![
+                    w.agent.clone(),
+                    w.repo
+                        .as_ref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "?".into()),
+                    w.branch.clone().unwrap_or_else(|| "-".into()),
+                    util::age(w.totals.idle_days(now)),
+                    human(w.totals.allocated_bytes),
+                    human(w.totals.reclaimable_bytes),
+                    wt_status(w),
+                    path_cell(&w.path, 50, full_paths, kind),
+                ]
+            })
+            .collect(),
+    };
+
+    let most = view.limit.unwrap_or(40);
+    let eco_undisplayed = eco.len().saturating_sub(most);
+    let eco = Section {
+        headers: vec![
+            "Folder",
+            "Type",
+            "In",
+            "Idle",
+            "On disk",
+            "Reclaimable",
+            "Path",
+        ],
+        right: vec![3, 4, 5],
+        rows: eco
+            .iter()
+            .take(most)
+            .map(|e| {
+                vec![
+                    e.rule.dir.to_string(),
+                    e.rule.ecosystem.to_string(),
+                    if e.worktree.is_some() {
+                        "worktree"
+                    } else {
+                        "project"
+                    }
+                    .to_string(),
+                    util::age(e.totals.idle_days(now)),
+                    human(e.totals.allocated_bytes),
+                    human(e.totals.reclaimable_bytes),
+                    path_cell(&e.path, 60, full_paths, kind),
+                ]
+            })
+            .collect(),
+    };
+
+    BuiltView {
+        agents,
+        agents_omitted,
+        worktrees,
+        worktrees_omitted,
+        eco,
+        eco_omitted,
+        eco_undisplayed,
+    }
+}
+
+fn policies(r: &Report) -> Vec<String> {
+    let present: HashSet<&str> = r
+        .agents
+        .iter()
+        .map(|a| a.adapter.as_str())
+        .chain(r.worktrees.iter().map(|w| w.agent.as_str()))
+        .collect();
+    r.adapters
+        .iter()
+        .filter(|a| present.contains(a.id.as_str()))
+        .filter_map(|a| a.policy.as_ref().map(|p| format!("{}: {p}", a.name)))
+        .collect()
+}
+
+fn markdown_cell(cell: &str) -> String {
+    cell.replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+fn markdown_table(section: &Section) -> String {
+    let mut out = String::new();
+    out.push('|');
+    for h in &section.headers {
+        out.push_str(&format!(" {} |", markdown_cell(h)));
+    }
+    out.push('\n');
+    out.push('|');
+    for i in 0..section.headers.len() {
+        out.push_str(if section.right.contains(&i) {
+            " ---: |"
+        } else {
+            " --- |"
+        });
+    }
+    out.push('\n');
+    for row in &section.rows {
+        out.push('|');
+        for cell in row {
+            out.push_str(&format!(" {} |", markdown_cell(cell)));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn markdown_omitted(omitted: Omitted) -> String {
+    if omitted.count == 0 {
+        return String::new();
+    }
+    format!(
+        "_… and {} smaller ({}) not shown_\n",
+        omitted.count,
+        human(omitted.bytes)
+    )
 }
 
 fn totals_json(t: &Totals) -> Value {
@@ -910,6 +1130,29 @@ mod tests {
         let terminal = render(&report);
         assert!(!terminal.contains(&path));
         assert!(terminal.contains(&util::short_path(&path, 60)));
+    }
+
+    #[test]
+    fn markdown_scan_builds_tables_escapes_pipes_and_hides_home() {
+        let home = paths::home();
+        let mut report = summary_report();
+        report.eco[1].path = home.join("work|space").join("project").join("node_modules");
+        let shown_path = tilde_path(&report.eco[1].path, &home).unwrap();
+        let view = View {
+            limit: Some(1),
+            min_bytes: 0,
+            full_paths: false,
+        };
+
+        let md = render_markdown_view(&report, &view);
+
+        assert!(md.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"));
+        assert!(md.contains(&shown_path.replace('|', "\\|")), "{md}");
+        assert!(!md.contains(&display(&home)), "{md}");
+        assert!(md.contains("_… and 1 smaller"), "{md}");
+        assert!(md.contains("## SUMMARY"), "{md}");
+        // The text view is unchanged and still cuts long paths.
+        assert!(render_view(&report, &view).contains("DEPENDENCY & BUILD FOLDERS (2)"));
     }
 
     #[test]
