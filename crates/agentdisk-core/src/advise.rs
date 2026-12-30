@@ -305,6 +305,12 @@ pub fn known_caches() -> Vec<Cache> {
             cache_dir("JetBrains", "JetBrains", "JetBrains"),
             "delete the folders of IDE versions you no longer use (they also hold its Local History); for the current IDE use File > Invalidate Caches",
         ),
+        cache(
+            "Composer cache",
+            env("COMPOSER_CACHE_DIR")
+                .unwrap_or_else(|| cache_dir("Composer/cache", "Composer", "composer")),
+            "composer clear-cache",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
