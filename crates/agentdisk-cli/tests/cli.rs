@@ -4440,3 +4440,32 @@ fn gatsby_cache_build_folders_need_a_marker() {
     );
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn carthage_build_folders_need_a_marker() {
+    let h = tmp("carthage");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join("Carthage");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("Cartfile"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains("Carthage")
+            && out.contains("carthage"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
