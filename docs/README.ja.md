@@ -1,4 +1,4 @@
-<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | 日本語</p>
+<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | 日本語</p>
 <p align="center"><sub>この翻訳は英語版 README のバージョン 0.4.2 に対応しています。</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk — 不要なものを片付け、作業はそのまま。" width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk ドライブアイコン"></p>
