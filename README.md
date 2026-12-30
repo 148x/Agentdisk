@@ -198,7 +198,8 @@ Branches are always kept. Quarantine sits on the same drive, so `apply` is insta
 `agentdisk mcp` offers read-only tools (`agentdisk_scan`, `agentdisk_explain`, `agentdisk_size`,
 `agentdisk_advise`, `agentdisk_fit`, `agentdisk_check`, `agentdisk_quarantine`) plus `agentdisk_plan`. There is no
 tool to move or delete files. Answers are short by default (the 20 biggest rows), and `json: true` gives the same
-JSON as the command line.
+JSON as the command line. On MCP protocol 2025-06-18 and newer, `agentdisk_fit` and `agentdisk_check` also return
+`structuredContent` matching their `outputSchema`; older clients keep getting text.
 
 **Claude Code plugin** (MCP server + skill + a disk check when a session starts):
 
