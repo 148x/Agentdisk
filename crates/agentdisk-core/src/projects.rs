@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: ".aws-sam",
+        ecosystem: "aws-sam",
+        markers: &["template.yaml", "template.yml"],
+        editor: None,
+        rebuild: "sam build",
+    },
 ];
 
 /// Folder names never descended into while walking.
