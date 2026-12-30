@@ -85,6 +85,8 @@ pub struct PathEntry {
     /// Substring (with `/`) that identifies this agent's worktrees.
     pub marker: Option<String>,
     pub documented: bool,
+    /// True when the file had a `documented` key (false means it defaulted).
+    pub documented_set: bool,
     pub note: Option<String>,
     /// Empty = all platforms; otherwise any of windows/macos/linux.
     pub platforms: Vec<String>,
@@ -218,52 +220,65 @@ pub fn load(extra_dirs: &[&Path]) -> (Vec<Adapter>, Vec<String>) {
 pub fn parse_adapter(src: &str) -> Result<Adapter, String> {
     let doc = parse_toml(src)?;
     let s = |k: &str| doc.top_str(k);
-    let id = s("id").ok_or("missing 'id'")?;
+    let id =
+        s("id").ok_or_else(|| format!("line {}: missing 'id'", doc.top_line("id").unwrap_or(1)))?;
     if id.is_empty()
         || !id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     {
         return Err(format!(
-            "bad id '{id}': use lowercase letters, digits and '-'"
+            "line {}: bad id '{id}': use lowercase letters, digits and '-'",
+            doc.top_line("id").unwrap_or(1)
         ));
     }
     let mut paths = Vec::new();
-    for (table, fields) in &doc.tables {
+    for (idx, (table, fields)) in doc.tables.iter().enumerate() {
+        let table_line = doc.table_line(idx).unwrap_or(1);
         if table != "path" {
-            return Err(format!("unknown table [[{table}]]"));
+            return Err(format!("line {table_line}: unknown table [[{table}]]"));
         }
+        let at = |key: &str, msg: String| {
+            let line = doc.field_line(idx, key).unwrap_or(table_line);
+            format!("line {line}: {msg}")
+        };
         let get = |k: &str| fields.iter().find(|(n, _)| n == k).map(|(_, v)| v);
         let gs = |k: &str| get(k).and_then(TVal::as_str).map(str::to_string);
-        let pid = gs("id").ok_or("path without 'id'")?;
-        let template = gs("path").ok_or_else(|| format!("path '{pid}' without 'path'"))?;
+        let pid = gs("id").ok_or_else(|| at("id", "path without 'id'".into()))?;
+        let template =
+            gs("path").ok_or_else(|| at("path", format!("path '{pid}' without 'path'")))?;
         let kind = match gs("kind").as_deref().unwrap_or("dir") {
             "dir" => Kind::Dir,
             "worktree" => Kind::Worktree,
-            k => return Err(format!("path '{pid}': unknown kind '{k}'")),
+            k => return Err(at("kind", format!("path '{pid}': unknown kind '{k}'"))),
         };
-        let class_s = gs("class").ok_or_else(|| format!("path '{pid}' without 'class'"))?;
+        let class_s =
+            gs("class").ok_or_else(|| at("class", format!("path '{pid}' without 'class'")))?;
         let class = Class::parse(&class_s)
-            .ok_or_else(|| format!("path '{pid}': unknown class '{class_s}'"))?;
+            .ok_or_else(|| at("class", format!("path '{pid}': unknown class '{class_s}'")))?;
         for (k, _) in fields {
             if !matches!(
                 k.as_str(),
                 "id" | "path" | "kind" | "class" | "marker" | "documented" | "note" | "platforms"
             ) {
-                return Err(format!("path '{pid}': unknown key '{k}'"));
+                return Err(at(k, format!("path '{pid}': unknown key '{k}'")));
             }
         }
         let marker = gs("marker");
         if kind == Kind::Worktree && marker.is_none() {
-            return Err(format!("path '{pid}': kind \"worktree\" needs a 'marker'"));
+            return Err(at(
+                "kind",
+                format!("path '{pid}': kind \"worktree\" needs a 'marker'"),
+            ));
         }
         let platforms = get("platforms").map(TVal::str_list).unwrap_or_default();
         if let Some(p) = platforms
             .iter()
             .find(|p| !matches!(p.as_str(), "windows" | "macos" | "linux"))
         {
-            return Err(format!(
-                "path '{pid}': unknown platform '{p}' (windows, macos, linux)"
+            return Err(at(
+                "platforms",
+                format!("path '{pid}': unknown platform '{p}' (windows, macos, linux)"),
             ));
         }
         paths.push(PathEntry {
@@ -273,6 +288,7 @@ pub fn parse_adapter(src: &str) -> Result<Adapter, String> {
             class,
             marker,
             documented: get("documented").and_then(TVal::as_bool).unwrap_or(false),
+            documented_set: get("documented").is_some(),
             note: gs("note"),
             platforms,
         });
@@ -282,7 +298,10 @@ pub fn parse_adapter(src: &str) -> Result<Adapter, String> {
             k.as_str(),
             "id" | "name" | "vendor" | "docs" | "policy" | "cleanup" | "processes" | "verified"
         ) {
-            return Err(format!("unknown key '{k}'"));
+            return Err(format!(
+                "line {}: unknown key '{k}'",
+                doc.top_line(k).unwrap_or(1)
+            ));
         }
     }
     Ok(Adapter {
@@ -299,6 +318,38 @@ pub fn parse_adapter(src: &str) -> Result<Adapter, String> {
         id,
         paths,
     })
+}
+
+/// Hints for an adapter author. These never make an adapter invalid.
+pub fn hints(adapter: &Adapter) -> Vec<String> {
+    let mut out = Vec::new();
+    if adapter
+        .verified
+        .as_deref()
+        .is_none_or(|value| value.trim().is_empty())
+    {
+        out.push(
+            "No `verified` line: say when and where you checked the paths, or use \"unverified\"."
+                .to_string(),
+        );
+    }
+    for p in &adapter.paths {
+        if !p.documented_set {
+            out.push(format!(
+                "Path '{}' has no `documented` line: set true when official docs list it, false otherwise.",
+                p.id
+            ));
+        }
+        let session_like = p.id.to_ascii_lowercase().contains("session")
+            || p.template.to_ascii_lowercase().contains("session");
+        if session_like && p.class == Class::Regenerable {
+            out.push(format!(
+                "Path '{}' looks like session history but is marked regenerable: use user-data unless the agent rebuilds it.",
+                p.id
+            ));
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -350,6 +401,9 @@ type Fields = Vec<(String, TVal)>;
 pub struct TomlDoc {
     pub top: Fields,
     pub tables: Vec<(String, Fields)>,
+    top_lines: Vec<(String, usize)>,
+    table_lines: Vec<(String, usize)>,
+    field_lines: Vec<Vec<(String, usize)>>,
 }
 
 impl TomlDoc {
@@ -358,6 +412,22 @@ impl TomlDoc {
     }
     pub fn top_str(&self, k: &str) -> Option<String> {
         self.top_get(k).and_then(TVal::as_str).map(str::to_string)
+    }
+    fn top_line(&self, k: &str) -> Option<usize> {
+        self.top_lines
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, line)| *line)
+    }
+    fn table_line(&self, idx: usize) -> Option<usize> {
+        self.table_lines.get(idx).map(|(_, line)| *line)
+    }
+    fn field_line(&self, table: usize, k: &str) -> Option<usize> {
+        self.field_lines
+            .get(table)?
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, line)| *line)
     }
 }
 
@@ -374,11 +444,17 @@ pub fn parse_toml(src: &str) -> Result<TomlDoc, String> {
             continue;
         }
         if let Some(name) = line.strip_prefix("[[").and_then(|l| l.strip_suffix("]]")) {
-            doc.tables.push((name.trim().to_string(), Vec::new()));
+            let name = name.trim().to_string();
+            doc.tables.push((name.clone(), Vec::new()));
+            doc.table_lines.push((name, lineno));
+            doc.field_lines.push(Vec::new());
             continue;
         }
         if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            doc.tables.push((name.trim().to_string(), Vec::new()));
+            let name = name.trim().to_string();
+            doc.tables.push((name.clone(), Vec::new()));
+            doc.table_lines.push((name, lineno));
+            doc.field_lines.push(Vec::new());
             continue;
         }
         // Multi-line arrays: keep reading until brackets balance.
@@ -403,14 +479,23 @@ pub fn parse_toml(src: &str) -> Result<TomlDoc, String> {
             k.to_owned()
         };
         let val = parse_value(&line[equals + 1..]).map_err(|e| format!("line {lineno}: {e}"))?;
-        let target = match doc.tables.last_mut() {
-            Some((_, f)) => f,
-            None => &mut doc.top,
-        };
-        if target.iter().any(|(n, _)| *n == key) {
-            return Err(format!("line {lineno}: duplicate key '{key}'"));
+        if doc.tables.is_empty() {
+            if doc.top.iter().any(|(n, _)| *n == key) {
+                return Err(format!("line {lineno}: duplicate key '{key}'"));
+            }
+            doc.top.push((key.clone(), val));
+            doc.top_lines.push((key, lineno));
+        } else {
+            let fields = &mut doc.tables.last_mut().expect("table exists").1;
+            if fields.iter().any(|(n, _)| *n == key) {
+                return Err(format!("line {lineno}: duplicate key '{key}'"));
+            }
+            fields.push((key.clone(), val));
+            doc.field_lines
+                .last_mut()
+                .expect("table exists")
+                .push((key, lineno));
         }
-        target.push((key, val));
     }
     Ok(doc)
 }
