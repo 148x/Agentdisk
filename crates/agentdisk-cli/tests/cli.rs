@@ -3008,3 +3008,29 @@ fn cmake_build_folders_need_a_cache_file_inside() {
     );
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_conda_package_cache_default_and_relocated() {
+    let h = tmp("conda-advise");
+    let default_dir = h.join(".conda/pkgs");
+    let custom = h.join("relocated/conda-pkgs");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("cache");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("CONDA_PKGS_DIRS", &custom);
+        } else {
+            cmd.env_remove("CONDA_PKGS_DIRS");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Conda packages cache"), "{text}");
+        assert!(
+            text.contains("conda clean --all") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}

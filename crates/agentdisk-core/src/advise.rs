@@ -205,6 +205,13 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Conda packages cache",
+            env("CONDA_PKGS_DIRS")
+                .and_then(|p| std::env::split_paths(&p).next())
+                .unwrap_or_else(|| h.join(".conda/pkgs")),
+            "conda clean --all",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
