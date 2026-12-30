@@ -52,7 +52,35 @@ args = ["mcp"]
 gemini extensions install https://github.com/laaielichter/agentdisk
 ```
 
-## Cline, Roo Code, Kilo Code, Windsurf, Kiro, Zed, Continue, OpenCode, Amp, and other clients
+## Cline — MCP settings file
+
+In VS Code, open Cline, click the **MCP Servers** icon at the top of the Cline panel, open the
+**Installed** tab, and click **Configure MCP Servers**. That opens `cline_mcp_settings.json`:
+
+- macOS: `~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`
+- Windows: `%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json`
+- Linux: `~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`
+
+Add the server:
+
+```json
+{
+  "mcpServers": {
+    "agentdisk": {
+      "command": "agentdisk",
+      "args": ["mcp"],
+      "disabled": false,
+      "autoApprove": []
+    }
+  }
+}
+```
+
+Save the file. The Cline **Installed** tab shows `agentdisk` as enabled; if it is red, check that
+`agentdisk --version` works in a terminal on your `PATH`. To see it work, ask Cline: "will 5 more
+worktrees fit in this repo?" and it calls `agentdisk_fit`.
+
+## Roo Code, Kilo Code, Windsurf, Kiro, Zed, Continue, OpenCode, Amp, and other clients
 
 Add an MCP server with command `agentdisk` and arguments `mcp` in the client's MCP settings.
 The JSON shape is the same as the Cursor example.
