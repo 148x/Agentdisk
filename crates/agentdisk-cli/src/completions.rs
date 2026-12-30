@@ -568,7 +568,8 @@ mod tests {
     /// Every arm of `run_command` in main.rs must have a completion entry.
     #[test]
     fn every_dispatched_command_has_completions() {
-        let source = include_str!("main.rs");
+        // A checkout on Windows can have CRLF line ends.
+        let source = include_str!("main.rs").replace("\r\n", "\n");
         let start = source.find("fn run_command(").expect("run_command exists");
         let body = &source[start..];
         let match_at = body.find("match cmd {").expect("match cmd exists");
