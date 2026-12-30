@@ -22,7 +22,7 @@ Almost all of this release was made by contributors. Thank you, @148x, @mbogdano
 - `skip = [...]` in `config.toml` leaves folders out of scans completely. Thanks to @148x! (#174, #211)
 - `adapters --found` lists only the agents and tools on this computer. Thanks to @mbogdanov! (#169, #221)
 - `adapters --test <file>` checks an adapter file you are writing and shows where its paths lead. Thanks to @148x! (#176, #212)
-- The compiler cache of ccache is recognized and kept, also when it was moved. Thanks to @mbogdanov! (#151, #234)
+- `advise` and `explain` know the caches of ccache, Conda, Coursier, Ivy, Hex, Mix, Cabal, Stack, Zig, Vagrant, Electron, electron-builder and the JetBrains IDEs, also when most of them were moved. Thanks to @mbogdanov! (#150 to #156, #158, #159, #234 to #236, #239 to #244)
 - Sizes in GB accept decimals: `fit --need 0.5`, `fit --min-free-gb`, `plan --free` and `check --min-free-gb`, and `need_gb` and `free_gb` over MCP. Thanks to @moaedsamer! (#167, #203)
 - `check --strict` exits 1 on a warning, so a CI job can stop before the disk is full. Thanks to @148x! (#171, #205)
 - `scan --markdown` prints the report as Markdown tables to paste in an issue or chat, with the home folder shown as `~`. Thanks to @148x! (#178, #206)
@@ -30,7 +30,7 @@ Almost all of this release was made by contributors. Thank you, @148x, @mbogdano
 
 ### Docs and safety
 
-- The README in [French](docs/README.fr.md), [German](docs/README.de.md) and [Japanese](docs/README.ja.md). Thanks to @mbogdanov! (#165, #164, #161, #220, #228, #233)
+- The README in seven more languages: [French](docs/README.fr.md), [German](docs/README.de.md), [Dutch](docs/README.nl.md), [Brazilian Portuguese](docs/README.pt-BR.md), [Simplified Chinese](docs/README.zh-CN.md), [Japanese](docs/README.ja.md) and [Korean](docs/README.ko.md). Thanks to @mbogdanov! (#160 to #166, #220, #228, #233, #238, #245, #247, #248)
 - New guides: [my disk is full](docs/full-disk.md), [build servers and containers](docs/servers.md), and Cline in [connect your agent](docs/clients.md). Thanks to @mbogdanov! (#201, #200, #202, #215, #213, #218)
 - Release files carry a build attestation: `gh attestation verify <file> --repo laaielichter/Agentdisk` proves that this repository built them. Thanks to @mbogdanov! (#199, #216)
 - The JSON and TOML readers are tested with thousands of random inputs. Thanks to @mbogdanov! (#183, #217)

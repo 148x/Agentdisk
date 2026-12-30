@@ -213,7 +213,8 @@ pub fn known_caches() -> Vec<Cache> {
         cache(
             "Conda packages cache",
             env("CONDA_PKGS_DIRS")
-                .and_then(|p| std::env::split_paths(&p).next())
+                // Conda separates several folders with a comma.
+                .and_then(|p| Some(PathBuf::from(p.to_str()?.split(',').next()?)))
                 .unwrap_or_else(|| h.join(".conda/pkgs")),
             "conda clean --all",
         ),
@@ -253,7 +254,7 @@ pub fn known_caches() -> Vec<Cache> {
                     }
                 })
                 .join("packages"),
-            "delete the folder; cabal downloads packages again (cabal store gc cleans the store)",
+            "delete the folder; cabal downloads packages again",
         ),
         cache(
             "Stack downloads",
@@ -266,11 +267,12 @@ pub fn known_caches() -> Vec<Cache> {
                     }
                 })
                 .join("pantry"),
-            "stack purge",
+            "delete the folder; Stack downloads its package index again",
         ),
         cache(
             "Zig global cache",
-            env("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| cache_dir("zig", "zig", "zig")),
+            // Zig uses ~/.cache on macOS too.
+            env("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| paths::xdg_cache().join("zig")),
             "delete the folder; Zig rebuilds its global cache by itself",
         ),
         cache(
@@ -282,7 +284,8 @@ pub fn known_caches() -> Vec<Cache> {
         ),
         cache(
             "Electron downloads",
-            env("ELECTRON_CACHE")
+            env("electron_config_cache")
+                .or_else(|| env("ELECTRON_CACHE"))
                 .unwrap_or_else(|| cache_dir("electron/Cache", "electron", "electron")),
             "delete the folder; the next build downloads Electron again",
         ),
@@ -300,7 +303,7 @@ pub fn known_caches() -> Vec<Cache> {
         cache(
             "JetBrains caches",
             cache_dir("JetBrains", "JetBrains", "JetBrains"),
-            "delete old IDE version folders; for the current IDE use File > Invalidate Caches",
+            "delete the folders of IDE versions you no longer use (they also hold its Local History); for the current IDE use File > Invalidate Caches",
         ),
     ];
     if !cfg!(windows) {

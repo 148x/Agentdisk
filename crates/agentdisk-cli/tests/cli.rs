@@ -4007,7 +4007,7 @@ fn explain_recognizes_cabal_and_stack_caches() {
         (
             default_stack,
             "Stack downloads",
-            "stack purge",
+            "Stack downloads its package index again",
             "STACK_ROOT",
             &custom_stack,
             false,
@@ -4015,7 +4015,7 @@ fn explain_recognizes_cabal_and_stack_caches() {
         (
             custom_stack.join("pantry"),
             "Stack downloads",
-            "stack purge",
+            "Stack downloads its package index again",
             "STACK_ROOT",
             &custom_stack,
             true,
@@ -4045,8 +4045,6 @@ fn explain_recognizes_zig_global_cache() {
     let h = tmp("zig-cache");
     let default_dir = if cfg!(windows) {
         h.join("AppData/Local/zig")
-    } else if cfg!(target_os = "macos") {
-        h.join("Library/Caches/zig")
     } else {
         h.join(".cache/zig")
     };
@@ -4154,7 +4152,8 @@ fn explain_recognizes_electron_download_caches() {
         let entry = folder.join("hash/file.zip");
         fs::create_dir_all(&entry).unwrap();
         let mut cmd = bin(&h);
-        cmd.env_remove("ELECTRON_CACHE")
+        cmd.env_remove("electron_config_cache")
+            .env_remove("ELECTRON_CACHE")
             .env_remove("ELECTRON_BUILDER_CACHE");
         if relocated {
             cmd.env(env_var, custom);

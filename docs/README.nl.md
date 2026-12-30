@@ -77,7 +77,7 @@ agentdisk plan -p ~/Projects --free 20       # plan just enough to free 20 GB, c
 - **Zie de echte kosten van parallelle agents.** Elke agent-worktree krijgt zijn eigen `node_modules`, `.venv`, `target/` of `.godot/`. agentdisk zet ze in één tabel, per agent.
 - **Vertrouw de getallen.** Hard gelinkte bestanden (pnpm, uv) worden één keer geteld, en "terug te halen" telt alleen bytes die echt vrijkomen.
 - **Weet het voordat je begint.** `fit` vertelt een agent of nieuwe worktrees of een grote build er nog bij passen, voordat de schijf halverwege vol raakt.
-- **Ruim op zonder werk te verliezen.** Worktrees met niet-committe bestanden, een `.env`, een lock van een draaiende agent of commits op geen enkele branch worden nooit aangeraakt. Transcripten en herinneringen komen nooit in een plan.
+- **Ruim op zonder werk te verliezen.** Worktrees met niet-gecommitte bestanden, een `.env`, een lock van een draaiende agent of commits op geen enkele branch worden nooit aangeraakt. Transcripten en herinneringen komen nooit in een plan.
 - **Maak alles ongedaan.** Opruimen verplaatst items eerst naar de quarantaine; verwijderen is een aparte, latere stap.
 - **De mens houdt de leiding.** Alleen een persoon aan een terminal kan een plan toepassen. AI-agents kunnen scannen, uitleggen en plannen, niet meer.
 
@@ -167,14 +167,14 @@ Gebruik `keep = ["{home}/Projects/*/Library"]` in `config.toml` om mappen zichtb
 
 | Soort | In het plan wanneer… | Nooit wanneer… |
 |---|---|---|
-| Agent-worktrees | schoon, 7+ dagen inactief, niet vergrendeld, commits op een branch | niet-committe of niet-getrackte bestanden, genegeerde bestanden die geen build-uitvoer zijn (zoals `.env`), vergrendeld, hoofd-worktree |
+| Agent-worktrees | schoon, 7+ dagen inactief, niet vergrendeld, commits op een branch | niet-gecommitte of niet-getrackte bestanden, genegeerde bestanden die geen build-uitvoer zijn (zoals `.env`), vergrendeld, hoofd-worktree |
 | Buildmappen ([volledige lijst en markeringen](build-folders.md)) | markeringsbestand aanwezig, door git genegeerd, inactief voor `build_days` (standaard 14 dagen) | door git getrackt, de editor draait (Godot, Unity, Unreal), alle bestanden gedeeld via hardlinks |
 | Agent-logs en caches | gemarkeerd als regenereerbaar, inactief voor `worktree_days` (standaard 7 dagen), agent draait niet | — |
 | Transcripten, checkpoints, herinneringen, instellingen, modellen, SDK-downloads | — | **altijd gemeld, nooit gepland** |
 
 Branches worden altijd bewaard. De quarantaine staat op dezelfde schijf, dus `apply` is direct.
 
-## Gebruik van uit je agent (MCP-server)
+## Gebruik vanuit je agent (MCP-server)
 
 `agentdisk mcp` biedt alleen-lezen tools (`agentdisk_scan`, `agentdisk_explain`, `agentdisk_size`,
 `agentdisk_advise`, `agentdisk_fit`, `agentdisk_check`, `agentdisk_quarantine`) plus `agentdisk_plan`. Er is geen
@@ -213,13 +213,13 @@ Elk is een klein TOML-bestand. Ontbreekt er een, of is een pad veranderd? [Voeg 
 | Zegt of nieuwe worktrees of een build passen | Ja, `fit` | Nee | Nee | Nee |
 | Plant precies genoeg voor de ruimte die je nodig hebt | Ja, `plan --free` | Nee | Nee | Nee |
 | Bruikbaar door AI-agents | MCP-server (alleen lezen + plannen), JSON | Sommige hebben JSON | Sommige hebben JSON | — |
-| Wat het niet doet | Geen GUI; telt copy-on-write-kloonen nog niet als gedeeld | | | |
+| Wat het niet doet | Geen GUI; telt copy-on-write-klonen nog niet als gedeeld | | | |
 
 ## Waarom niet gewoon comprimeren?
 
 Compressie levert ongeveer 1,3–2x op code en build-uitvoer en bijna niets op `.git`, afbeeldingen,
 audio en video. De grote verspilling is duplicatie. `agentdisk advise` wijst op gedeelde opslag,
-copy-on-write-kloonen en de eigen limieten van agents; `agentdisk compact` behandelt mappen die vooral gelezen worden op Windows.
+copy-on-write-klonen en de eigen limieten van agents; `agentdisk compact` behandelt mappen die vooral gelezen worden op Windows.
 
 ## FAQ
 
@@ -235,7 +235,7 @@ komen uit gebruikersrapporten en worden alleen gemeld.
 
 ## Bekende beperkingen
 
-- Copy-on-write-kloonen (ReFS-blokkloonen, APFS-kloonen, Btrfs-reflinks) tellen nog als aparte ruimte.
+- Copy-on-write-klonen (ReFS-blokklonen, APFS-klonen, Btrfs-reflinks) tellen nog als aparte ruimte.
 - Detectie van "in gebruik": Windows weigert open mappen te verplaatsen; Linux controleert open bestanden; macOS vertrouwt op inactiviteitstijd en editordetectie.
 - Opslagpaden van agents veranderen tussen versies; `agentdisk adapters` toont wat op jouw machine is gevonden.
 
