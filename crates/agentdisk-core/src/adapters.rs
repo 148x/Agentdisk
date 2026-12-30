@@ -188,6 +188,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("sculptor", include_str!("../adapters/sculptor.toml")),
     ("nimbalyst", include_str!("../adapters/nimbalyst.toml")),
     ("emdash", include_str!("../adapters/emdash.toml")),
+    ("tabnine", include_str!("../adapters/tabnine.toml")),
 ];
 
 /// Built-in adapters plus any `*.toml` in the given extra directories.
@@ -756,6 +757,14 @@ mod tests {
         let (adapters, warnings) = load(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let adapter = adapters.iter().find(|a| a.id == "emdash").unwrap();
+        assert!(!adapter.paths.is_empty());
+    }
+
+    #[test]
+    fn tabnine_adapter_is_built_in() {
+        let (adapters, warnings) = load(&[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let adapter = adapters.iter().find(|a| a.id == "tabnine").unwrap();
         assert!(!adapter.paths.is_empty());
     }
 

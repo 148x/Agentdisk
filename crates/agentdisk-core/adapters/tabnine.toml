@@ -1,0 +1,35 @@
+id = "tabnine"
+name = "Tabnine"
+vendor = "Tabnine"
+docs = ["https://github.com/codota/tabnine-vscode", "https://docs.tabnine.com"]
+policy = "The VS Code extension downloads binaries per version into its extension storage and keeps the sign-in token and config in ~/.config/TabNine. Nothing is removed automatically."
+processes = []
+verified = "2026-12 from source"
+
+[[path]]
+id = "binaries-vscode"
+path = "{vscode:Code}/globalStorage/TabNine.tabnine-vscode"
+class = "download"
+documented = true
+note = "Downloaded TabNine binaries and assistant binaries for VS Code."
+
+[[path]]
+id = "binaries-cursor"
+path = "{vscode:Cursor}/globalStorage/TabNine.tabnine-vscode"
+class = "download"
+documented = true
+note = "Downloaded TabNine binaries and assistant binaries for Cursor."
+
+[[path]]
+id = "binaries-vscodium"
+path = "{vscode:VSCodium}/globalStorage/TabNine.tabnine-vscode"
+class = "download"
+documented = true
+note = "Downloaded TabNine binaries and assistant binaries for VSCodium."
+
+[[path]]
+id = "config"
+path = "{home}/.config/TabNine"
+class = "protected"
+documented = true
+note = "Sign-in refresh token (.refresh_token_v2) and tabnine_config.json."
