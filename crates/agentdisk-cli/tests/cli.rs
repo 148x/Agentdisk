@@ -2887,7 +2887,14 @@ fn mcp_tools_answer_short_and_in_json() {
     assert!(json[3].get("reclaimable_bytes").is_some());
     assert!(json[4].get("other_drives").is_some());
     assert!(json[5].get("goal").is_some());
-    assert!(answers[6].0 && answers[6].1.contains("'free_gb' must be a whole number"));
+    assert!(
+        answers[6].0
+            && answers[6]
+                .1
+                .contains("'free_gb' must be a non-negative number"),
+        "{:?}",
+        answers[6]
+    );
     assert!(answers[7].0 && answers[7].1.contains("'path' must be a folder path"));
     fs::remove_dir_all(h).unwrap();
 }
@@ -2909,6 +2916,66 @@ fn explain_names_a_shared_package_cache_and_its_cleanup() {
         "{text}"
     );
     assert!(text.contains("Verdict: keep"), "{text}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn fit_and_plan_accept_decimal_gb_and_refuse_invalid_with_exit_2() {
+    use agentdisk_core::json::{parse, Value};
+    let h = tmp("decimal-gb");
+    let repo = h.join("app");
+    sample_repo(&repo);
+
+    let out = bin(&h)
+        .args([
+            "fit",
+            repo.to_str().unwrap(),
+            "--worktrees",
+            "0",
+            "--need",
+            "0.5",
+            "--min-free-gb",
+            "1.5",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.code() == Some(0) || out.status.code() == Some(1),
+        "unexpected exit: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let body = parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
+    assert_eq!(
+        body.get("extra_bytes").and_then(Value::as_u64),
+        Some(agentdisk_core::fit::GIB / 2)
+    );
+    assert_eq!(
+        body.get("keep_free_bytes").and_then(Value::as_u64),
+        Some(agentdisk_core::fit::GIB + agentdisk_core::fit::GIB / 2)
+    );
+
+    for bad in ["-0.5", "nan", "inf", "abc"] {
+        let out = bin(&h)
+            .args([
+                "fit",
+                repo.to_str().unwrap(),
+                "--worktrees",
+                "0",
+                "--need",
+                bad,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "expected exit 2 for '{bad}'");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("--need"),
+            "unexpected stderr for '{bad}': {err}"
+        );
+    }
+
     fs::remove_dir_all(h).unwrap();
 }
 

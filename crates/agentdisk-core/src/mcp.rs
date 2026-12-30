@@ -77,6 +77,13 @@ pub fn tools() -> Value {
             ("description", d.into()),
         ])
     };
+    let gb_num = |d: &str| {
+        Value::obj(vec![
+            ("type", "number".into()),
+            ("minimum", 0u64.into()),
+            ("description", d.into()),
+        ])
+    };
     Value::Arr(vec![
         tool(
             "agentdisk_scan",
@@ -97,7 +104,7 @@ pub fn tools() -> Value {
             vec![
                 ("path", text("A folder in the repository (default: the current folder).")),
                 ("worktrees", num("How many new worktrees (default 1; 0 to check only need_gb).")),
-                ("need_gb", num("Extra space the work needs, in GiB (default 0).")),
+                ("need_gb", gb_num("Extra space the work needs, in GiB (default 0; decimals like 0.5 allowed).")),
                 ("at", text("Where they will be created, when that is another drive than the repository.")),
                 json(),
             ],
@@ -130,7 +137,7 @@ pub fn tools() -> Value {
             "Make a cleanup plan and save it. With free_gb it plans only what is needed to free that much, the cheapest to rebuild first. Nothing is moved or deleted. Only a human can apply it, in a terminal, with the apply command that the plan shows and a confirmation code. Tell the user that command; never try to run it yourself.",
             vec![
                 ("projects", projects_schema()),
-                ("free_gb", num("Free this many GiB and leave the rest alone (default: plan everything that is safe).")),
+                ("free_gb", gb_num("Free this many GiB and leave the rest alone (default: plan everything that is safe; decimals like 0.5 allowed).")),
                 ("worktree_days", num("Minimum idle days for worktrees (default 7).")),
                 ("build_days", num("Minimum idle days for build folders (default 14).")),
                 json(),
@@ -196,6 +203,18 @@ fn number_arg(args: &Value, name: &str) -> Result<Option<u64>, String> {
         .ok_or_else(|| format!("'{name}' must be a whole number (0 or more)"))
 }
 
+/// A non-negative finite number of GiB converted to bytes; `None` when missing.
+fn gb_bytes_arg(args: &Value, name: &str) -> Result<Option<u64>, String> {
+    let Some(value) = args.get(name) else {
+        return Ok(None);
+    };
+    value
+        .as_f64()
+        .and_then(|gb| fit::gb_to_bytes(gb).ok())
+        .map(Some)
+        .ok_or_else(|| format!("'{name}' must be a non-negative number in GiB"))
+}
+
 fn path_arg(args: &Value, name: &str) -> Result<Option<PathBuf>, String> {
     match args.get(name) {
         None => Ok(None),
@@ -256,9 +275,7 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
             let f = fit::run(&FitOptions {
                 repo: path_arg(args, "path")?.unwrap_or_else(|| PathBuf::from(".")),
                 copies: number_arg(args, "worktrees")?.unwrap_or(1),
-                extra_bytes: number_arg(args, "need_gb")?
-                    .unwrap_or(0)
-                    .saturating_mul(GIB),
+                extra_bytes: gb_bytes_arg(args, "need_gb")?.unwrap_or(0),
                 at: path_arg(args, "at")?,
                 keep_free_bytes: cfg.min_free_gb.saturating_mul(GIB),
                 max_depth: cfg.max_depth,
@@ -315,7 +332,7 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
         "agentdisk_plan" => {
             let json = json_requested(args)?;
             let opts = PlanOptions {
-                free_bytes: number_arg(args, "free_gb")?.map(|gb| gb.saturating_mul(GIB)),
+                free_bytes: gb_bytes_arg(args, "free_gb")?,
                 scan: scan_opts(args)?,
                 worktree_days: days_arg(args, "worktree_days", cfg.worktree_days)?,
                 build_days: days_arg(args, "build_days", cfg.build_days)?,
@@ -606,5 +623,24 @@ mod tests {
             r.get("result").unwrap().get("isError").unwrap().as_bool(),
             Some(true)
         );
+    }
+
+    #[test]
+    fn gb_bytes_arg_accepts_decimals_and_rejects_invalid() {
+        let ok = json::parse(r#"{"need_gb": 0.5, "free_gb": 1.5, "huge": 1e30}"#).unwrap();
+        assert_eq!(gb_bytes_arg(&ok, "need_gb"), Ok(Some(GIB / 2)));
+        assert_eq!(gb_bytes_arg(&ok, "free_gb"), Ok(Some(GIB + GIB / 2)));
+        assert_eq!(gb_bytes_arg(&ok, "huge"), Ok(Some(u64::MAX)));
+        assert_eq!(gb_bytes_arg(&ok, "missing"), Ok(None));
+
+        let bad = json::parse(r#"{"neg": -0.5, "text": "0.5", "flag": true}"#).unwrap();
+        assert!(gb_bytes_arg(&bad, "neg").is_err());
+        assert!(gb_bytes_arg(&bad, "text").is_err());
+        assert!(gb_bytes_arg(&bad, "flag").is_err());
+
+        // Days and counts remain whole numbers.
+        let days = json::parse(r#"{"worktree_days": 0.5, "worktrees": 1.5}"#).unwrap();
+        assert!(days_arg(&days, "worktree_days", 7).is_err());
+        assert!(number_arg(&days, "worktrees").is_err());
     }
 }
