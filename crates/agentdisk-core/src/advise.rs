@@ -122,6 +122,27 @@ pub fn known_caches() -> Vec<Cache> {
             "set SCCACHE_CACHE_SIZE to a lower limit (default 10 GB)",
         ),
         cache(
+            "vcpkg binary cache",
+            env("VCPKG_DEFAULT_BINARY_CACHE").unwrap_or_else(|| {
+                let base = if cfg!(windows) {
+                    env("LOCALAPPDATA")
+                        .or_else(|| env("APPDATA"))
+                        .unwrap_or_else(paths::localappdata)
+                } else {
+                    paths::xdg_cache()
+                };
+                base.join("vcpkg/archives")
+            }),
+            "review old archives (see vcpkg help binarycaching)",
+        ),
+        cache(
+            "Conan package cache",
+            env("CONAN_HOME")
+                .unwrap_or_else(|| h.join(".conan2"))
+                .join("p"),
+            "conan cache clean",
+        ),
+        cache(
             "Go module cache",
             env("GOMODCACHE").unwrap_or_else(|| {
                 env("GOPATH")
