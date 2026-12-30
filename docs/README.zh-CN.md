@@ -1,4 +1,4 @@
-<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | 简体中文 | <a href="README.ja.md">日本語</a></p>
+<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | 简体中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a></p>
 <p align="center"><sub>本译文对应英文 README 0.4.2 版本。</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk —— 清理杂物，保留工作。" width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk 磁盘图标"></p>

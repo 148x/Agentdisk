@@ -1,4 +1,4 @@
-<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | Português (Brasil) | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a></p>
+<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | Português (Brasil) | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a></p>
 <p align="center"><sub>Esta tradução corresponde à versão 0.4.2 do README em inglês.</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk — limpe a bagunça, mantenha o trabalho." width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="ícone de disco do agentdisk"></p>
