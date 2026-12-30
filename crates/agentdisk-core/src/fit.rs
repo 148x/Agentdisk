@@ -106,14 +106,19 @@ fn checkout_bytes(root: &Path) -> Option<u64> {
 /// Dependency and build folders of this checkout, not those of other
 /// repositories or worktrees inside it. Only bytes a copy would really add:
 /// files shared by hardlink (pnpm, uv) cost nothing.
-fn build_costs(root: &Path, max_depth: usize, threads: usize) -> Vec<BuildCost> {
+fn build_costs(
+    root: &Path,
+    max_depth: usize,
+    threads: usize,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Vec<BuildCost> {
     let found = projects::walk(&[root.to_path_buf()], max_depth);
     let mut out: Vec<BuildCost> = found
         .eco
         .into_iter()
         .filter(|e| e.path.ancestors().find(|a| a.join(".git").exists()) == Some(root))
         .map(|e| BuildCost {
-            bytes: size::measure(&e.path, threads)
+            bytes: size::measure_with_progress(&e.path, threads, progress)
                 .map(|t| t.reclaimable_bytes)
                 .unwrap_or(0),
             ecosystem: e.rule.ecosystem,
@@ -140,6 +145,14 @@ fn main_checkout(dir: &Path) -> Option<PathBuf> {
 }
 
 pub fn run(opts: &FitOptions) -> Result<Fit, String> {
+    run_with_progress(opts, None)
+}
+
+/// Like `run`, and lets the caller see measurement progress.
+pub fn run_with_progress(
+    opts: &FitOptions,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Result<Fit, String> {
     let dir = std::path::absolute(&opts.repo).map_err(|e| e.to_string())?;
     if !dir.is_dir() {
         return Err(format!("not a folder: {}", display(&dir)));
@@ -164,7 +177,7 @@ pub fn run(opts: &FitOptions) -> Result<Fit, String> {
         Some(root) => (
             checkout_bytes(root)
                 .ok_or_else(|| format!("could not list the files of {}", display(root)))?,
-            build_costs(root, opts.max_depth, opts.threads),
+            build_costs(root, opts.max_depth, opts.threads, progress),
         ),
         None => (0, Vec::new()),
     };
