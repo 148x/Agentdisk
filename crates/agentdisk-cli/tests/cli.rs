@@ -349,6 +349,31 @@ fn typos_get_a_close_suggestion() {
 }
 
 #[test]
+fn measurement_progress_is_silent_when_stderr_is_piped() {
+    let h = tmp("no-progress");
+    let p = h.join("proj");
+    fs::create_dir_all(p.join("node_modules")).unwrap();
+    fs::write(p.join("package.json"), "{}").unwrap();
+    fs::write(p.join("package-lock.json"), "{}").unwrap();
+    fs::write(p.join("node_modules/x"), "data").unwrap();
+    let folder = p.to_str().unwrap();
+    for args in [
+        vec!["scan", "-p", folder, "--no-agents"],
+        vec!["scan", "-p", folder, "--no-agents", "--json"],
+        vec!["plan", "-p", folder, "--no-agents"],
+        vec!["advise", "-p", folder, "--no-agents"],
+        vec!["fit", folder, "--worktrees", "0", "--min-free-gb", "0"],
+    ] {
+        let out = bin(&h).args(&args).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {err}");
+        assert!(!err.contains("Measuring"), "{args:?}: {err}");
+        assert!(!out.stdout.is_empty(), "{args:?}: empty stdout");
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn mcp_rejects_unknown_options() {
     let h = tmp("mcp-unknown-option");
     let (code, out, err) = run(&h, &["mcp", "--bogus"]);

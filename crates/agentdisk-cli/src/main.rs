@@ -292,6 +292,48 @@ fn full_paths(args: &Args) -> bool {
     args.has("full-paths") || !io::stdout().is_terminal()
 }
 
+/// One changing progress line on stderr, only when stderr is a terminal.
+struct Progress {
+    active: bool,
+    last: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+impl Progress {
+    fn new(active: bool) -> Self {
+        Self {
+            active,
+            last: std::sync::Mutex::new(None),
+        }
+    }
+    fn report(&self, dirs: u64, bytes: u64) {
+        if !self.active {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let mut last = self.last.lock().unwrap();
+        if last.map_or(true, |t| now.duration_since(t).as_millis() >= 80) {
+            *last = Some(now);
+            eprint!("\rMeasuring {dirs} folders, {} so far", human(bytes));
+            let _ = io::stderr().flush();
+        }
+    }
+    fn callback<'a>(
+        &self,
+        show: &'a (dyn Fn(u64, u64) + Sync),
+    ) -> Option<&'a (dyn Fn(u64, u64) + Sync)> {
+        self.active.then_some(show)
+    }
+    fn clear(&self) {
+        if self.active {
+            eprint!("\r\x1b[2K");
+            let _ = io::stderr().flush();
+        }
+    }
+    fn for_args(a: &Args) -> Self {
+        Self::new(io::stderr().is_terminal() && !a.has("json"))
+    }
+}
+
 fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let mut valued = SCAN_FLAGS.to_vec();
     valued.extend(["compare", "top", "min-mb", "agent"]);
@@ -323,7 +365,10 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     };
     let opts = scan_options(&a, &cfg)?;
     scan::validate_agent_ids(&opts.agent_ids, &opts.adapter_dirs)?;
-    let r = scan::run(&opts);
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let r = scan::run_with_progress(&opts, progress.callback(&show));
+    progress.clear();
     if let Some(previous) = previous {
         // Compare everything, also what --top does not show.
         let changes = compare::compare(&previous, &scan::to_json(&r))?;
@@ -466,7 +511,10 @@ fn cmd_advise(rest: &[String]) -> Result<ExitCode, CliError> {
     no_positionals(&a, Some("-p"))?;
     let cfg = config::load();
     print_warnings(&cfg);
-    let r = scan::run(&scan_options(&a, &cfg)?);
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let r = scan::run_with_progress(&scan_options(&a, &cfg)?, progress.callback(&show));
+    progress.clear();
     let list = advise::advise(&r);
     if a.has("json") {
         outln!("{}", advise::to_json(&list).pretty())?;
@@ -511,7 +559,10 @@ fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
         build: !a.has("no-build"),
         agent_caches: !a.has("no-agent-caches"),
     };
-    let (plan, _) = cleanup::plan_now(&opts);
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let (plan, _) = cleanup::plan_now_with_progress(&opts, progress.callback(&show));
+    progress.clear();
     let path = cleanup::save(&plan).map_err(|e| format!("could not save plan: {e}"))?;
     if a.has("json") {
         outln!("{}", cleanup::plan_to_json(&plan).pretty())?;
@@ -850,20 +901,26 @@ fn cmd_fit(rest: &[String]) -> Result<ExitCode, CliError> {
     }
     let cfg = config::load();
     print_warnings(&cfg);
-    let f = fit::run(&fit::FitOptions {
-        repo: PathBuf::from(a.pos.first().map(String::as_str).unwrap_or(".")),
-        copies: a.num("worktrees")?.unwrap_or(1),
-        extra_bytes: a.gb("need")?.unwrap_or(0),
-        at: a.one("at").map(PathBuf::from),
-        keep_free_bytes: a
-            .gb("min-free-gb")?
-            .unwrap_or_else(|| cfg.min_free_gb.saturating_mul(fit::GIB)),
-        max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
-        threads: a
-            .num("threads")?
-            .map(|n| n.max(1) as usize)
-            .unwrap_or_else(size::default_threads),
-    })?;
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let f = fit::run_with_progress(
+        &fit::FitOptions {
+            repo: PathBuf::from(a.pos.first().map(String::as_str).unwrap_or(".")),
+            copies: a.num("worktrees")?.unwrap_or(1),
+            extra_bytes: a.gb("need")?.unwrap_or(0),
+            at: a.one("at").map(PathBuf::from),
+            keep_free_bytes: a
+                .gb("min-free-gb")?
+                .unwrap_or_else(|| cfg.min_free_gb.saturating_mul(fit::GIB)),
+            max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
+            threads: a
+                .num("threads")?
+                .map(|n| n.max(1) as usize)
+                .unwrap_or_else(size::default_threads),
+        },
+        progress.callback(&show),
+    )?;
+    progress.clear();
     if a.has("json") {
         outln!("{}", fit::to_json(&f).pretty())?;
     } else {

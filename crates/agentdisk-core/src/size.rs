@@ -76,10 +76,11 @@ struct LinkEntry {
     alloc: u64,
 }
 
-struct Ctx {
+struct Ctx<'a> {
     c: Counters,
     links: Mutex<HashMap<FileId, LinkEntry>>,
     cluster: u64,
+    progress: Option<&'a (dyn Fn(u64, u64) + Sync)>,
 }
 
 struct Queue {
@@ -141,11 +142,22 @@ fn mtime_secs(meta: &fs::Metadata) -> u64 {
 
 /// Measure `root` read-only. `root` may be a file or a directory.
 pub fn measure(root: &Path, threads: usize) -> io::Result<Totals> {
+    measure_with_progress(root, threads, None)
+}
+
+/// Like `measure`, and calls `progress(dirs, allocated_bytes)` after each folder
+/// when a callback is given. The core never writes to the terminal itself.
+pub fn measure_with_progress(
+    root: &Path,
+    threads: usize,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> io::Result<Totals> {
     let meta = fs::symlink_metadata(root)?;
     let ctx = Ctx {
         c: Counters::default(),
         links: Mutex::new(HashMap::new()),
         cluster: sys::cluster_size(root),
+        progress,
     };
 
     if meta.file_type().is_symlink() {
@@ -174,7 +186,7 @@ pub fn measure(root: &Path, threads: usize) -> io::Result<Totals> {
     Ok(finish(ctx))
 }
 
-fn finish(ctx: Ctx) -> Totals {
+fn finish(ctx: Ctx<'_>) -> Totals {
     let links = ctx.links.into_inner().unwrap();
     let mut shared_reclaim = 0;
     for e in links.values() {
@@ -196,7 +208,7 @@ fn finish(ctx: Ctx) -> Totals {
     }
 }
 
-fn read_dir(dir: &Path, queue: &Queue, ctx: &Ctx) {
+fn read_dir(dir: &Path, queue: &Queue, ctx: &Ctx<'_>) {
     let c = &ctx.c;
     c.dirs.fetch_add(1, Ordering::Relaxed);
     if let Ok(m) = fs::symlink_metadata(dir) {
@@ -230,9 +242,15 @@ fn read_dir(dir: &Path, queue: &Queue, ctx: &Ctx) {
             }
         }
     }
+    if let Some(progress) = ctx.progress {
+        progress(
+            c.dirs.load(Ordering::Relaxed),
+            c.allocated.load(Ordering::Relaxed),
+        );
+    }
 }
 
-fn count_file(path: &Path, meta: &fs::Metadata, ctx: &Ctx) {
+fn count_file(path: &Path, meta: &fs::Metadata, ctx: &Ctx<'_>) {
     let c = &ctx.c;
     c.files.fetch_add(1, Ordering::Relaxed);
     c.logical.fetch_add(meta.len(), Ordering::Relaxed);
@@ -361,6 +379,21 @@ mod tests {
         let before = fingerprint(&root);
         measure(&root, 4).unwrap();
         assert_eq!(before, fingerprint(&root));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn progress_callback_gets_counts_and_keeps_the_result() {
+        let root = tree("progress");
+        let seen = AtomicU64::new(0);
+        let callback = |dirs: u64, bytes: u64| {
+            assert!(dirs > 0);
+            assert!(bytes > 0);
+            seen.fetch_add(1, Ordering::Relaxed);
+        };
+        let with = measure_with_progress(&root, 4, Some(&callback)).unwrap();
+        assert!(seen.load(Ordering::Relaxed) >= 1);
+        assert_eq!(with, measure(&root, 4).unwrap());
         fs::remove_dir_all(&root).unwrap();
     }
 

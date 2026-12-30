@@ -1876,7 +1876,15 @@ pub fn render_quarantine() -> String {
 
 /// Convenience used by the CLI and MCP server.
 pub fn plan_now(opts: &PlanOptions) -> (Plan, Report) {
-    let report = scan::run(&opts.scan);
+    plan_now_with_progress(opts, None)
+}
+
+/// Like `plan_now`, and passes a measurement progress callback to the scan.
+pub fn plan_now_with_progress(
+    opts: &PlanOptions,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> (Plan, Report) {
+    let report = scan::run_with_progress(&opts.scan, progress);
     (make_plan(&report, opts), report)
 }
 

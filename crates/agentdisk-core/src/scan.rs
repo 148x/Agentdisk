@@ -172,6 +172,15 @@ fn lockfile(dir: &Path) -> Option<(String, u64)> {
 }
 
 pub fn run(opts: &ScanOptions) -> Report {
+    run_with_progress(opts, None)
+}
+
+/// Like `run`, and lets the caller see measurement progress. The core never
+/// writes progress to the terminal itself.
+pub fn run_with_progress(
+    opts: &ScanOptions,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Report {
     let (adapters, mut warnings) = load_adapters(&opts.adapter_dirs);
     let mut report = Report {
         generated: size::now_secs(),
@@ -205,7 +214,7 @@ pub fn run(opts: &ScanOptions) -> Report {
                             skipped.insert(key(entry));
                             continue;
                         }
-                        match size::measure(&p, opts.threads) {
+                        match size::measure_with_progress(&p, opts.threads, progress) {
                             Ok(t) => report.agents.push(AgentItem {
                                 adapter: a.id.clone(),
                                 agent: a.name.clone(),
@@ -301,7 +310,7 @@ pub fn run(opts: &ScanOptions) -> Report {
             }
             let exists = w.path.exists();
             let totals = if exists {
-                size::measure(&w.path, opts.threads).unwrap_or_default()
+                size::measure_with_progress(&w.path, opts.threads, progress).unwrap_or_default()
             } else {
                 Totals::default()
             };
@@ -340,7 +349,7 @@ pub fn run(opts: &ScanOptions) -> Report {
         }
         report.worktrees.push(WorktreeItem {
             agent,
-            totals: size::measure(&o, opts.threads).unwrap_or_default(),
+            totals: size::measure_with_progress(&o, opts.threads, progress).unwrap_or_default(),
             lockfile: lockfile(&o),
             path: o,
             repo: None,
@@ -382,7 +391,8 @@ pub fn run(opts: &ScanOptions) -> Report {
             .iter()
             .find(|(wk, _)| k.starts_with(&format!("{wk}/")))
             .map(|(_, p)| p.clone());
-        let totals = size::measure(&e.path, opts.threads).unwrap_or_default();
+        let totals =
+            size::measure_with_progress(&e.path, opts.threads, progress).unwrap_or_default();
         report.eco.push(EcoItem {
             path: e.path,
             rule: e.rule,
