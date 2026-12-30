@@ -404,6 +404,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "composer install",
     },
+    EcoRule {
+        dir: "deps",
+        ecosystem: "elixir",
+        markers: &["mix.exs"],
+        editor: None,
+        rebuild: "mix deps.get",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -704,6 +711,22 @@ mod tests {
         fs::write(root.join("go/go.mod"), "module example\n").unwrap();
         assert!(rule_for(&crate::paths::canon(&go_vendor)).is_none());
         let unmarked = root.join("notes/vendor");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_elixir_deps_dir_with_marker_only() {
+        let root = temp_dir("eco_elixir-deps");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("deps/cache")).unwrap();
+        fs::write(project.join("mix.exs"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("deps"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "elixir");
+        assert_eq!(rule.rebuild, "mix deps.get");
+        let unmarked = root.join("notes/deps");
         fs::create_dir_all(&unmarked).unwrap();
         assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
         fs::remove_dir_all(&root).unwrap();
