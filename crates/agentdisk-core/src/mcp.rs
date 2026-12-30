@@ -161,6 +161,103 @@ pub fn tools() -> Value {
     ])
 }
 
+/// Ready-made prompts that clients show as slash commands. None of them tells an
+/// agent to apply, purge or delete anything: the user runs `agentdisk apply`.
+pub fn prompts() -> Value {
+    let arg = |name: &str, desc: &str, required: bool| {
+        Value::obj(vec![
+            ("name", name.into()),
+            ("description", desc.into()),
+            ("required", required.into()),
+        ])
+    };
+    let prompt = |name: &str, title: &str, desc: &str, args: Vec<Value>| {
+        Value::obj(vec![
+            ("name", name.into()),
+            ("title", title.into()),
+            ("description", desc.into()),
+            ("arguments", Value::Arr(args)),
+        ])
+    };
+    Value::Arr(vec![
+        prompt(
+            "why_disk_full",
+            "Why is my disk full?",
+            "Look at what AI agents and builds use on this computer and suggest safe ways to need less space.",
+            vec![],
+        ),
+        prompt(
+            "will_worktrees_fit",
+            "Will new worktrees fit?",
+            "Check whether new git worktrees and their builds fit on the drive before creating them.",
+            vec![
+                arg("repo", "A folder in the repository", true),
+                arg("worktrees", "How many new worktrees (default 1)", false),
+            ],
+        ),
+        prompt(
+            "free_space_safely",
+            "Free space safely",
+            "Make a cleanup plan for a number of GB, show it to the user, and let the user run the apply command.",
+            vec![arg("gb", "How many GB to free", true)],
+        ),
+        prompt(
+            "explain_folder",
+            "Explain this folder",
+            "Say what a folder is, who made it, and whether a plan would clean it.",
+            vec![arg("path", "The folder to explain", true)],
+        ),
+    ])
+}
+
+fn prompt_arg<'a>(args: &'a Value, name: &str) -> Option<&'a str> {
+    args.get(name)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn prompt_messages(name: &str, args: &Value) -> Result<(String, String), String> {
+    let missing = |arg: &str| format!("prompt '{name}' needs the argument '{arg}'");
+    let (desc, text) = match name {
+        "why_disk_full" => (
+            "Look at what AI agents and builds use on this computer and suggest safe ways to need less space.",
+            "My disk is full. Use agentdisk_check and agentdisk_scan to see how much space AI agents and builds use, then agentdisk_advise for safe ways to need less. If space is low, make a cleanup plan with agentdisk_plan and show me the plan and its apply command. Never execute apply, purge or compact yourself; only I can run them in a terminal."
+                .to_string(),
+        ),
+        "will_worktrees_fit" => {
+            let repo = prompt_arg(args, "repo").ok_or_else(|| missing("repo"))?;
+            let worktrees = prompt_arg(args, "worktrees").unwrap_or("1");
+            (
+                "Check whether new git worktrees and their builds fit on the drive before creating them.",
+                format!(
+                    "Will {worktrees} new git worktrees fit for the repository at {repo}? Call agentdisk_fit with path {repo} and worktrees {worktrees}. If they do not fit, make a plan with agentdisk_plan and show me the apply command; never execute apply, purge or compact yourself."
+                ),
+            )
+        }
+        "free_space_safely" => {
+            let gb = prompt_arg(args, "gb").ok_or_else(|| missing("gb"))?;
+            (
+                "Make a cleanup plan for a number of GB, show it to the user, and let the user run the apply command.",
+                format!(
+                    "Free about {gb} GB safely. Call agentdisk_plan with free_gb {gb}, show me the plan, and give me the apply command. Never execute apply, purge or compact yourself; only I can run them in a terminal."
+                ),
+            )
+        }
+        "explain_folder" => {
+            let path = prompt_arg(args, "path").ok_or_else(|| missing("path"))?;
+            (
+                "Say what a folder is, who made it, and whether a plan would clean it.",
+                format!(
+                    "Explain the folder {path} with agentdisk_explain: what it is, who made it, and whether a cleanup plan would include it and why."
+                ),
+            )
+        }
+        other => return Err(format!("unknown prompt '{other}'")),
+    };
+    Ok((desc.to_string(), text))
+}
+
 fn projects_arg(args: &Value, cfg: &config::Config) -> Result<Vec<PathBuf>, String> {
     let expected = "'projects' must be a list of folder paths, for example [\"/home/me/code\"]";
     match args.get("projects") {
@@ -407,7 +504,13 @@ pub fn handle(msg: &Value) -> Option<Value> {
                 &id,
                 Value::obj(vec![
                     ("protocolVersion", version.into()),
-                    ("capabilities", Value::obj(vec![("tools", Value::obj(vec![]))])),
+                    (
+                        "capabilities",
+                        Value::obj(vec![
+                            ("tools", Value::obj(vec![])),
+                            ("prompts", Value::obj(vec![])),
+                        ]),
+                    ),
                     (
                         "serverInfo",
                         Value::obj(vec![
@@ -426,6 +529,36 @@ pub fn handle(msg: &Value) -> Option<Value> {
         }
         "ping" => response(&id, Value::obj(vec![])),
         "tools/list" => response(&id, Value::obj(vec![("tools", tools())])),
+        "prompts/list" => response(&id, Value::obj(vec![("prompts", prompts())])),
+        "prompts/get" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or(Value::obj(vec![]));
+            match prompt_messages(name, &args) {
+                Ok((desc, text)) => response(
+                    &id,
+                    Value::obj(vec![
+                        ("description", desc.into()),
+                        (
+                            "messages",
+                            Value::Arr(vec![Value::obj(vec![
+                                ("role", "user".into()),
+                                (
+                                    "content",
+                                    Value::obj(vec![
+                                        ("type", "text".into()),
+                                        ("text", text.into()),
+                                    ]),
+                                ),
+                            ])]),
+                        ),
+                    ]),
+                ),
+                Err(e) => error(&id, -32602, &e),
+            }
+        }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params
@@ -602,6 +735,66 @@ mod tests {
                 "MCP must not expose {forbidden}"
             );
         }
+    }
+
+    #[test]
+    fn prompts_list_and_get() {
+        let list = json::parse(r#"{"jsonrpc":"2.0","id":10,"method":"prompts/list"}"#).unwrap();
+        let r = handle(&list).unwrap();
+        let prompts = r.get("result").unwrap().get("prompts").unwrap();
+        let names: Vec<String> = prompts
+            .as_arr()
+            .unwrap()
+            .iter()
+            .map(|p| p.get("name").unwrap().as_str().unwrap().to_string())
+            .collect();
+        assert!(names.len() >= 3);
+        assert!(names.contains(&"why_disk_full".to_string()));
+        assert!(names.contains(&"will_worktrees_fit".to_string()));
+        for name in &names {
+            let text = findings_text(name);
+            for bad in ["run apply", "run purge", "run compact", "delete files"] {
+                assert!(
+                    !text.contains(bad),
+                    "prompt {name} must not tell an agent to {bad}"
+                );
+            }
+        }
+
+        let with_arg = json::parse(
+            r#"{"jsonrpc":"2.0","id":11,"method":"prompts/get","params":{"name":"will_worktrees_fit","arguments":{"repo":"/tmp/project","worktrees":"3"}}}"#,
+        )
+        .unwrap();
+        let r = handle(&with_arg).unwrap();
+        let msgs = r.get("result").unwrap().get("messages").unwrap();
+        let content = msgs.as_arr().unwrap()[0].get("content").unwrap();
+        let body = content.get("text").unwrap().as_str().unwrap();
+        assert!(body.contains("agentdisk_fit"));
+        assert!(body.contains("/tmp/project"));
+        assert!(body.contains("3"));
+        assert!(!body.contains("run apply"));
+
+        let missing_arg = json::parse(
+            r#"{"jsonrpc":"2.0","id":12,"method":"prompts/get","params":{"name":"explain_folder","arguments":{}}}"#,
+        )
+        .unwrap();
+        assert!(handle(&missing_arg).unwrap().get("error").is_some());
+
+        let unknown = json::parse(
+            r#"{"jsonrpc":"2.0","id":13,"method":"prompts/get","params":{"name":"do_everything"}}"#,
+        )
+        .unwrap();
+        assert!(handle(&unknown).unwrap().get("error").is_some());
+    }
+
+    fn findings_text(name: &str) -> String {
+        let args = match name {
+            "will_worktrees_fit" => Value::obj(vec![("repo", "/tmp/repo".into())]),
+            "free_space_safely" => Value::obj(vec![("gb", "5".into())]),
+            "explain_folder" => Value::obj(vec![("path", "/tmp/a".into())]),
+            _ => Value::obj(vec![]),
+        };
+        prompt_messages(name, &args).unwrap().1.to_lowercase()
     }
 
     #[test]
