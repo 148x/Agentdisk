@@ -1,10 +1,11 @@
 //! `agentdisk check`: a fast health check for hooks (no deep scan).
 
 use crate::adapters::Kind;
+use crate::cleanup;
 use crate::json::Value;
 use crate::paths::{self, display};
 use crate::scan;
-use crate::size::human;
+use crate::size::{self, human};
 use crate::sys;
 use crate::util;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,8 @@ pub struct Health {
     /// The other drives that were asked about.
     pub other_drives: Vec<Drive>,
     pub worktrees: Vec<(String, usize)>,
+    /// Bytes in quarantine that are old enough for `purge`.
+    pub quarantine_ready: u64,
     pub warnings: Vec<String>,
 }
 
@@ -84,11 +87,20 @@ pub fn run(
             "{total} agent worktrees on disk. Run `{cmd} plan` to see which are safe to clean."
         ));
     }
+    let quarantine_ready = cleanup::ready_quarantine_bytes(size::now_secs(), 7);
+    if quarantine_ready > 0 {
+        let cmd = util::cmd();
+        warnings.push(format!(
+            "Quarantine holds {} that is ready to delete: {cmd} purge",
+            human(quarantine_ready)
+        ));
+    }
     Health {
         free: disk.map(|d| d.0),
         total: disk.map(|d| d.1),
         other_drives,
         worktrees: per_agent,
+        quarantine_ready,
         warnings,
     }
 }
@@ -127,6 +139,7 @@ pub fn to_json(h: &Health) -> Value {
         ("schema_version", 1u64.into()),
         ("free_bytes", h.free.into()),
         ("total_bytes", h.total.into()),
+        ("quarantine_ready_bytes", h.quarantine_ready.into()),
         (
             "other_drives",
             h.other_drives

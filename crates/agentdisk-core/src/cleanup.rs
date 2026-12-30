@@ -276,6 +276,22 @@ fn limit_to_goal(items: Vec<PlanItem>, skipped: &mut Vec<Skipped>, goal: &Goal) 
     kept
 }
 
+/// Bytes in quarantine that have waited at least `days` days, so `purge` can delete them.
+pub fn ready_quarantine_bytes(now: u64, days: u64) -> u64 {
+    let age = days.saturating_mul(86_400);
+    quarantined_plans()
+        .iter()
+        .flat_map(|id| read_journal(id))
+        .filter(|e| {
+            e.state == "quarantined"
+                && e.quarantine.exists()
+                && e.moved_at > 0
+                && now.saturating_sub(e.moved_at) >= age
+        })
+        .map(|e| e.bytes)
+        .sum()
+}
+
 /// Bytes that wait in quarantine on the drive of `at`.
 fn quarantined_on(at: &Path) -> u64 {
     let drive = sys::volume_of(at);
