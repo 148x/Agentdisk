@@ -439,6 +439,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "sbt compile",
     },
+    EcoRule {
+        dir: "bin",
+        ecosystem: "dotnet",
+        markers: &["*.csproj", "*.fsproj", "*.vbproj"],
+        editor: None,
+        rebuild: "dotnet build",
+    },
 ];
 
 /// Folder names never descended into while walking.
