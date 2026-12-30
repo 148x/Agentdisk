@@ -205,6 +205,23 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Electron downloads",
+            env("ELECTRON_CACHE")
+                .unwrap_or_else(|| cache_dir("electron/Cache", "electron", "electron")),
+            "delete the folder; the next build downloads Electron again",
+        ),
+        cache(
+            "electron-builder downloads",
+            env("ELECTRON_BUILDER_CACHE").unwrap_or_else(|| {
+                cache_dir(
+                    "electron-builder/Cache",
+                    "electron-builder",
+                    "electron-builder",
+                )
+            }),
+            "delete the folder; the next build downloads the tools again",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
