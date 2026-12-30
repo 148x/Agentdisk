@@ -1,6 +1,7 @@
 //! agentdisk command line.
 
 mod completions;
+mod picker;
 
 use agentdisk_core::cleanup::{self, PlanOptions};
 use agentdisk_core::json::Value;
@@ -689,9 +690,9 @@ fn apply_item_numbers(args: &Args, count: usize) -> Result<Option<HashSet<usize>
 }
 
 fn cmd_apply(rest: &[String]) -> Result<ExitCode, CliError> {
-    let a = parse(rest, &["only", "skip"], &["dry-run"])?;
+    let a = parse(rest, &["only", "skip"], &["dry-run", "pick"])?;
     if a.has("help") || a.pos.is_empty() {
-        outln!("agentdisk apply <plan-id|latest> [--dry-run] [--only N,N | --skip N,N]\n\nRe-checks each selected item, then moves it to quarantine. Nothing is deleted.\nMust be run by a person in an interactive terminal.")?;
+        outln!("agentdisk apply <plan-id|latest> [--dry-run] [--only N,N | --skip N,N | --pick]\n\nRe-checks each selected item, then moves it to quarantine. Nothing is deleted.\n--pick lists the plan items in the terminal: Space selects, Enter continues, q stops.\nMust be run by a person in an interactive terminal.")?;
         return Ok(if a.pos.is_empty() && !a.has("help") {
             ExitCode::from(2)
         } else {
@@ -705,8 +706,54 @@ fn cmd_apply(rest: &[String]) -> Result<ExitCode, CliError> {
         )
         .into());
     }
+    let pick = a.has("pick");
+    if pick && (a.has("only") || a.has("skip")) {
+        return Err("--pick cannot be used with --only or --skip"
+            .to_string()
+            .into());
+    }
+    if pick {
+        picker::require_terminal()?;
+    }
     let plan = cleanup::load(&a.pos[0])?;
-    let numbers = apply_item_numbers(&a, plan.items.len())?;
+    let mut numbers = apply_item_numbers(&a, plan.items.len())?;
+    if pick {
+        let total: u64 = plan.items.iter().map(|i| i.bytes).sum();
+        let title = format!(
+            "Plan {}: {} item(s), up to {}",
+            plan.id,
+            plan.items.len(),
+            human(total)
+        );
+        let items: Vec<String> = plan
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                format!(
+                    "{:>4}  {:>10}  {}  {}  ({})",
+                    index + 1,
+                    human(item.bytes),
+                    display(&item.path),
+                    item.label,
+                    item.reason
+                )
+            })
+            .collect();
+        match picker::pick(&title, &items)? {
+            None => {
+                outln!("Cancelled. Nothing changed.")?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            Some(selected) if selected.is_empty() => {
+                outln!("No items selected. Nothing changed.")?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            Some(selected) => {
+                numbers = Some(selected.into_iter().collect());
+            }
+        }
+    }
     plan.validate_selection(numbers.as_ref())?;
     let chosen: Vec<_> = plan
         .selected_items(numbers.as_ref())

@@ -1,6 +1,6 @@
 {
   "name": "@laaielichter/agentdisk",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Disk cleanup for AI coding agents, with undo: worktrees, node_modules, caches and checkpoints from 43 agents and tools. CLI + MCP server.",
   "keywords": ["mcp", "mcp-server", "ai-agents", "coding-agents", "claude-code", "codex", "cursor", "gemini-cli", "git-worktree", "disk-cleanup", "disk-usage", "node-modules", "cli"],
   "homepage": "https://laaielichter.github.io/Agentdisk/",

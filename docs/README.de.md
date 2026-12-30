@@ -131,7 +131,7 @@ In einem Checkout unter Windows macht `.\scripts\install.ps1` dasselbe. Prüfe, 
 | `plan [-p dir] [--free GB] [--full-paths]` | Speichert einen Aufräumplan; mit `--free` genau so viel für diesen Platz | Schreibt eine Plandatei |
 | `plans` | Gespeicherte Pläne, neueste zuerst, mit Größe und ob sie angewendet wurden | Nein |
 | `plans --prune [--older-than DAYS] [--dry-run]` | Entfernt gespeicherte Plandateien, die niemand braucht: leere, wiederhergestellte und bereinigte Pläne und nie angewendete Pläne älter als 30 Tage (oder DAYS). Nie einen angewendeten Plan. `--dry-run` listet sie nur auf | Löscht Plandateien |
-| `apply <id>` | Verschiebt Planelemente in Quarantäne (fragt nach einem Code). Nutze `--only 1,3` oder `--skip 2` mit den Elementnummern aus dem Plan | Verschiebt Dateien |
+| `apply <id>` | Verschiebt Planelemente in Quarantäne (fragt nach einem Code). Nutze `--only 1,3` oder `--skip 2` mit den Elementnummern aus dem Plan, oder `--pick`, um aus einer Liste zu wählen | Verschiebt Dateien |
 | `restore <id>` | Bringt sie zurück | Verschiebt Dateien |
 | `purge` | Löscht Elemente in Quarantäne, die älter als 7 Tage sind (fragt dich) | Löscht |
 | `compact <dir>` | Windows-WOF-Komprimierung für überwiegend gelesene Ordner | Komprimiert |
