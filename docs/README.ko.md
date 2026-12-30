@@ -4,14 +4,14 @@
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk 드라이브 아이콘"></p>
 <h1 align="center">agentdisk</h1>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">웹사이트</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">agentdisk 받기</a> · <a href="clients.md">에이전트 연결</a></p>
-<p align="center"><b>AI 코딩 에이전트를 위한 되돌릴 수 있는 디스크 정리 도구. Claude Code, Cursor, Codex 등 31개 이상의 에이전트가 디스크에 남긴 것을 확인하고,<br>다음 워크트리가 들어갈 공간이 있는지 미리 확인하며, 작업을 잃지 않고 공간을 되찾으세요.</b></p>
+<p align="center"><b>AI 코딩 에이전트를 위한 되돌릴 수 있는 디스크 정리 도구. Claude Code, Cursor, Codex 등 32개 이상의 에이전트가 디스크에 남긴 것을 확인하고,<br>다음 워크트리가 들어갈 공간이 있는지 미리 확인하며, 작업을 잃지 않고 공간을 되찾으세요.</b></p>
 <p align="center">
   <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="../LICENSE"><img alt="라이선스: MIT 또는 Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="플랫폼: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
   <a href="clients.md"><img alt="MCP 서버" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
-  <a href="#지원되는-에이전트와-도구"><img alt="34개 에이전트와 도구" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
+  <a href="#지원되는-에이전트와-도구"><img alt="35개 에이전트와 도구" src="https://img.shields.io/badge/agents%20and%20tools-35-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub 스타" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -193,7 +193,7 @@ ReversePort 마켓플레이스를 이미 쓰시나요? `/plugin install agentdis
 ## 지원되는 에이전트와 도구
 
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
-Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
 Hugging Face 캐시 · Godot 편집기 · Playwright · ReversePort
 
@@ -203,7 +203,7 @@ Hugging Face 캐시 · Godot 편집기 · Playwright · ReversePort
 
 | | agentdisk | 디스크 분석기(WizTree, dua, WinDirStat) | 빌드 클리너(kondo, npkill) | 에이전트 자체 정리 |
 |---|---|---|---|---|
-| 어떤 에이전트가 폴더를 만들었는지 앎 | 예, 34개 에이전트와 도구 | 아니요 | 아니요 | 자기 것만 |
+| 어떤 에이전트가 폴더를 만들었는지 앎 | 예, 35개 에이전트와 도구 | 아니요 | 아니요 | 자기 것만 |
 | 안전하게 삭제할 수 있는지 앎 | 예, Git 확인 포함 | 아니요 | 빌드 폴더만 | 자기 데이터만 |
 | 하드 링크된 바이트를 한 번만 셈 | 예 | 일부 | 아니요 | — |
 | 되돌리기 | 격리 + 복원 | 아니요 | 아니요 | 다양함 |

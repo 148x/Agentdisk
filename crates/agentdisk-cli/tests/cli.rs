@@ -3699,12 +3699,14 @@ fn explain_recognizes_bundler_and_rubygems_caches() {
         } else {
             cmd.env_remove("BUNDLE_USER_HOME");
         }
+        cmd.env_remove("BUNDLE_USER_CACHE");
         let out = cmd.arg("explain").arg(&entry).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success(), "{text}");
         assert!(text.contains("Inside the Bundler cache"), "{text}");
         assert!(
-            text.contains("bundle cache --prune") && text.contains("Verdict: keep"),
+            text.contains("Bundler downloads what it needs again")
+                && text.contains("Verdict: keep"),
             "{text}"
         );
     }

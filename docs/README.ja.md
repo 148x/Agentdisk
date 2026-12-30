@@ -4,14 +4,14 @@
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk ドライブアイコン"></p>
 <h1 align="center">agentdisk</h1>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">ウェブサイト</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">agentdisk を入手</a> · <a href="clients.md">エージェントを接続</a></p>
-<p align="center"><b>元に戻せる、AI コーディングエージェント向けのディスク整理ツール。Claude Code、Cursor、Codex など 31 以上のエージェントがディスクに残したものを確認し、<br>次のワークツリーが収まるかを事前に調べ、作業を失わずに容量を取り戻します。</b></p>
+<p align="center"><b>元に戻せる、AI コーディングエージェント向けのディスク整理ツール。Claude Code、Cursor、Codex など 32 以上のエージェントがディスクに残したものを確認し、<br>次のワークツリーが収まるかを事前に調べ、作業を失わずに容量を取り戻します。</b></p>
 <p align="center">
   <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="最新リリース" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="../LICENSE"><img alt="ライセンス: MIT または Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="対応プラットフォーム: Windows、macOS、Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
   <a href="clients.md"><img alt="MCP サーバー" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
-  <a href="#対応しているエージェントとツール"><img alt="34 のエージェントとツール" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
+  <a href="#対応しているエージェントとツール"><img alt="35 のエージェントとツール" src="https://img.shields.io/badge/agents%20and%20tools-35-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub スター" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -193,7 +193,7 @@ ReversePort マーケットプレイスを使っていますか？`/plugin insta
 ## 対応しているエージェントとツール
 
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
-Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
 Hugging Face キャッシュ · Godot エディター · Playwright · ReversePort
 
@@ -203,7 +203,7 @@ Hugging Face キャッシュ · Godot エディター · Playwright · ReversePo
 
 | | agentdisk | ディスク分析ツール（WizTree、dua、WinDirStat） | ビルドクリーナー（kondo、npkill） | エージェント自身の整理 |
 |---|---|---|---|---|
-| どのエージェントがフォルダーを作ったか分かる | はい、34 のエージェントとツール | いいえ | いいえ | 自分のものだけ |
+| どのエージェントがフォルダーを作ったか分かる | はい、35 のエージェントとツール | いいえ | いいえ | 自分のものだけ |
 | 安全に削除できるか分かる | はい、Git チェック付き | いいえ | ビルドフォルダーのみ | 自分のデータのみ |
 | ハードリンクされたバイトを一度だけ数える | はい | 一部 | いいえ | — |
 | 元に戻す | 隔離 + 復元 | いいえ | いいえ | さまざま |

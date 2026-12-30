@@ -4,14 +4,14 @@
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk schijf-pictogram"></p>
 <h1 align="center">agentdisk</h1>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">Website</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">agentdisk downloaden</a> · <a href="clients.md">Sluit je agent aan</a></p>
-<p align="center"><b>Schijfopruiming voor AI-codeeragents, met ongedaan maken. Zie wat Claude Code, Cursor, Codex en 31 andere op je schijf hebben achtergelaten,<br>controleer of de volgende worktrees er nog bij passen, en krijg je ruimte terug zonder werk te verliezen.</b></p>
+<p align="center"><b>Schijfopruiming voor AI-codeeragents, met ongedaan maken. Zie wat Claude Code, Cursor, Codex en 32 andere op je schijf hebben achtergelaten,<br>controleer of de volgende worktrees er nog bij passen, en krijg je ruimte terug zonder werk te verliezen.</b></p>
 <p align="center">
   <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="Nieuwste versie" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="../LICENSE"><img alt="Licentie: MIT of Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
   <a href="clients.md"><img alt="MCP-server" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
-  <a href="#ondersteunde-agents-en-tools"><img alt="34 agents en tools" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
+  <a href="#ondersteunde-agents-en-tools"><img alt="35 agents en tools" src="https://img.shields.io/badge/agents%20and%20tools-35-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub-sterren" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -196,7 +196,7 @@ de `agentdisk`-binary, dus [installeer het](#installatie) eerst.
 ## Ondersteunde agents en tools
 
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
-Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
 Hugging Face-cache · Godot-editor · Playwright · ReversePort
 
@@ -206,7 +206,7 @@ Elk is een klein TOML-bestand. Ontbreekt er een, of is een pad veranderd? [Voeg 
 
 | | agentdisk | Schijfanalyzers (WizTree, dua, WinDirStat) | Build-cleaners (kondo, npkill) | Eigen opruiming van agents |
 |---|---|---|---|---|
-| Weet welke agent een map maakte | Ja, 34 agents en tools | Nee | Nee | Alleen de eigen |
+| Weet welke agent een map maakte | Ja, 35 agents en tools | Nee | Nee | Alleen de eigen |
 | Weet wat veilig te verwijderen is | Ja, met git-controles | Nee | Alleen buildmappen | Alleen eigen gegevens |
 | Telt hard gelinkte bytes één keer | Ja | Sommige | Nee | — |
 | Ongedaan maken | Quarantaine + herstellen | Nee | Nee | Verschilt |

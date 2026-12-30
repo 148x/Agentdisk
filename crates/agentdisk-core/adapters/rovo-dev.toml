@@ -1,26 +1,26 @@
 id = "rovo-dev"
 name = "Rovo Dev CLI"
 vendor = "Atlassian"
-docs = ["https://support.atlassian.com/rovo/docs/use-the-rovo-dev-cli/"]
+docs = ["https://support.atlassian.com/rovo/docs/manage-rovo-dev-cli-settings/"]
 policy = "No documented cleanup for local Rovo Dev sessions, config or logs."
-processes = ["rovodev", "rovodev.exe"]
+processes = ["rovodev", "acli"]
 verified = "unverified"
 
 [[path]]
 id = "sessions"
 path = "{home}/.rovodev/sessions"
 class = "user-data"
-documented = false
+documented = true
 
 [[path]]
 id = "logs"
 path = "{home}/.rovodev/logs"
 class = "regenerable"
-documented = false
+documented = true
 
 [[path]]
 id = "config"
 path = "{home}/.rovodev/config.yml"
 class = "protected"
-documented = false
+documented = true
 note = "CLI config and credentials."

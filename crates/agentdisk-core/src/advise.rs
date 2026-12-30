@@ -313,10 +313,12 @@ pub fn known_caches() -> Vec<Cache> {
         ),
         cache(
             "Bundler cache",
-            env("BUNDLE_USER_HOME")
-                .unwrap_or_else(|| h.join(".bundle"))
-                .join("cache"),
-            "bundle cache --prune",
+            env("BUNDLE_USER_CACHE").unwrap_or_else(|| {
+                env("BUNDLE_USER_HOME")
+                    .unwrap_or_else(|| h.join(".bundle"))
+                    .join("cache")
+            }),
+            "delete the folder; Bundler downloads what it needs again",
         ),
     ];
     if let Some(gem_home) = env("GEM_HOME") {
