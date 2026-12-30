@@ -1,4 +1,4 @@
-<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | Nederlands | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ja.md">日本語</a></p>
+<p align="center"><a href="../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | Nederlands | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a></p>
 <p align="center"><sub>Deze vertaling hoort bij versie 0.4.2 van de Engelse README.</sub></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk — ruim rommel op, houd je werk." width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk schijf-pictogram"></p>
