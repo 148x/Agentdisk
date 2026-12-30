@@ -120,6 +120,54 @@ impl Args {
     }
 }
 
+/// Levenshtein distance between two words, used for small typo suggestions.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.to_ascii_lowercase().chars().collect();
+    let b: Vec<char> = b.to_ascii_lowercase().chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Closest candidate within edit distance 2, or None when nothing is close.
+fn closest<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let len = word.chars().count();
+    candidates
+        .into_iter()
+        .map(|c| (edit_distance(word, c), c))
+        .filter(|(d, _)| *d > 0 && *d <= 2 && *d < len)
+        .min_by_key(|(d, c)| (*d, c.len()))
+        .map(|(_, c)| c)
+}
+
+const COMMAND_NAMES: &[&str] = &[
+    "scan",
+    "size",
+    "explain",
+    "advise",
+    "plan",
+    "plans",
+    "apply",
+    "restore",
+    "purge",
+    "quarantine",
+    "compact",
+    "fit",
+    "check",
+    "adapters",
+    "config",
+    "mcp",
+    "help",
+    "version",
+];
+
 /// Parse `rest` given flags that take a value and flags that don't.
 fn parse(rest: &[String], valued: &[&str], switches: &[&str]) -> Result<Args, String> {
     let mut a = Args {
@@ -153,7 +201,18 @@ fn parse(rest: &[String], valued: &[&str], switches: &[&str]) -> Result<Args, St
             } else if switches.contains(&name.as_str()) || name == "help" {
                 a.flags.entry(name).or_default();
             } else {
-                return Err(format!("unknown option '{arg}'"));
+                let hint = closest(
+                    &name,
+                    valued
+                        .iter()
+                        .chain(switches.iter())
+                        .copied()
+                        .chain(["help"]),
+                );
+                return Err(match hint {
+                    Some(s) => format!("unknown option '{arg}'. Did you mean '--{s}'?"),
+                    None => format!("unknown option '{arg}'"),
+                });
             }
         } else {
             a.pos.push(arg.clone());
@@ -1014,7 +1073,16 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
             mcp::serve()?;
             Ok(ExitCode::SUCCESS)
         }
-        other => Err(format!("unknown command '{other}'. Run `agentdisk --help`.").into()),
+        other => {
+            let hint = closest(other, COMMAND_NAMES.iter().copied());
+            Err(match hint {
+                Some(s) => format!(
+                    "unknown command '{other}'. Did you mean `{s}`? Run `agentdisk --help`."
+                )
+                .into(),
+                None => format!("unknown command '{other}'. Run `agentdisk --help`.").into(),
+            })
+        }
     }
 }
 
