@@ -1,0 +1,42 @@
+id = "gptme"
+name = "gptme"
+vendor = "gptme"
+docs = [
+  "https://gptme.org/docs/config.html",
+  "https://github.com/gptme/gptme/blob/master/gptme/dirs.py",
+]
+policy = "No automatic cleanup. Conversation logs stay under the data folder; GPTME_LOGS_HOME or XDG_DATA_HOME can move them."
+processes = ["gptme", "gptme.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "logs"
+path = "{localappdata}/gptme"
+class = "user-data"
+documented = true
+platforms = ["windows"]
+note = "Conversation logs, readline history, knowledge entries and agents."
+
+[[path]]
+id = "logs"
+path = "{appdata}/gptme"
+class = "user-data"
+documented = true
+platforms = ["macos"]
+note = "Conversation logs, history, knowledge and config (platformdirs uses one folder on macOS)."
+
+[[path]]
+id = "logs"
+path = "{xdg_data}/gptme"
+class = "user-data"
+documented = true
+platforms = ["linux"]
+note = "Conversation logs, readline history, knowledge entries and agents."
+
+[[path]]
+id = "config"
+path = "{appdata}/gptme"
+class = "protected"
+documented = true
+platforms = ["windows", "linux"]
+note = "config.toml, config.local.toml and OAuth tokens."

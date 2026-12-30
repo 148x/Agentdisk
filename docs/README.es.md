@@ -140,7 +140,7 @@ el binario `agentdisk`, así que primero [instálalo](#instalación).
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
 Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
-caché de Hugging Face · editor Godot · Playwright · ReversePort
+caché de Hugging Face · editor Godot · Playwright · ReversePort · gptme
 
 Cada uno tiene un archivo TOML pequeño. ¿Falta alguno o cambió una ruta? [Agrega un adaptador](adapters.md).
 

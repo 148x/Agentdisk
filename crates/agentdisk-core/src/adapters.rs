@@ -178,6 +178,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("godot", include_str!("../adapters/godot.toml")),
     ("reverseport", include_str!("../adapters/reverseport.toml")),
     ("rovo-dev", include_str!("../adapters/rovo-dev.toml")),
+    ("gptme", include_str!("../adapters/gptme.toml")),
 ];
 
 /// Built-in adapters plus any `*.toml` in the given extra directories.
@@ -691,6 +692,14 @@ mod tests {
         }
         let ids: std::collections::HashSet<_> = adapters.iter().map(|a| &a.id).collect();
         assert_eq!(ids.len(), adapters.len(), "duplicate ids");
+    }
+
+    #[test]
+    fn gptme_adapter_is_built_in() {
+        let (adapters, warnings) = load(&[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let adapter = adapters.iter().find(|a| a.id == "gptme").unwrap();
+        assert!(!adapter.paths.is_empty());
     }
 
     #[test]
