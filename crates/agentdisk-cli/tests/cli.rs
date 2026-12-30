@@ -533,7 +533,13 @@ fn config_reads_bom_prefixed_file() {
 #[test]
 fn scan_markdown_hides_home_and_escapes_pipes() {
     let h = tmp("scan-markdown");
-    let project = h.join("my|project");
+    // Windows does not allow "|" in a name; the unit test covers the escaping there.
+    let (name, shown) = if cfg!(windows) {
+        ("my project", "my project")
+    } else {
+        ("my|project", "my\\|project")
+    };
+    let project = h.join(name);
     let output = project.join("node_modules");
     fs::create_dir_all(&output).unwrap();
     fs::write(project.join("package.json"), "{}").unwrap();
@@ -555,7 +561,7 @@ fn scan_markdown_hides_home_and_escapes_pipes() {
         out.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"),
         "{out}"
     );
-    assert!(out.contains("my\\|project"), "{out}");
+    assert!(out.contains(shown), "{out}");
     assert!(out.contains('~'), "{out}");
     assert!(!out.contains(&home), "{out}");
 
