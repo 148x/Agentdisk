@@ -231,6 +231,9 @@ copy-on-write clones and the agents' own limits; `agentdisk compact` handles rea
 
 ## FAQ
 
+**My disk is already full, what now?** See [docs/full-disk.md](docs/full-disk.md) for the short,
+calm order of steps: check, scan, plan --free, apply, purge.
+
 **Will it delete my work?** Not by itself. Scans never write. A plan moves nothing. `apply` needs you
 to type a code and only moves items to quarantine. Only `purge` deletes, and it asks too.
 
