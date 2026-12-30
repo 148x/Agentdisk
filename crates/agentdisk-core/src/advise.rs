@@ -205,6 +205,11 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Zig global cache",
+            env("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| cache_dir("zig", "zig", "zig")),
+            "delete the folder; Zig rebuilds its global cache by itself",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
