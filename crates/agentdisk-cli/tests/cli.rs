@@ -4353,3 +4353,32 @@ fn platformio_pio_build_folders_need_a_marker() {
     );
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn aws_sam_build_folders_need_a_marker() {
+    let h = tmp("aws-sam");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".aws-sam");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("template.yaml"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".aws-sam")
+            && out.contains("aws-sam"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
