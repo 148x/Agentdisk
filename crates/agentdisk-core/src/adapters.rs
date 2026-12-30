@@ -175,6 +175,10 @@ const BUILTIN: &[(&str, &str)] = &[
     ("playwright", include_str!("../adapters/playwright.toml")),
     ("godot", include_str!("../adapters/godot.toml")),
     ("reverseport", include_str!("../adapters/reverseport.toml")),
+    (
+        "claude-squad",
+        include_str!("../adapters/claude-squad.toml"),
+    ),
 ];
 
 /// Built-in adapters plus any `*.toml` in the given extra directories.
@@ -605,6 +609,14 @@ mod tests {
         }
         let ids: std::collections::HashSet<_> = adapters.iter().map(|a| &a.id).collect();
         assert_eq!(ids.len(), adapters.len(), "duplicate ids");
+    }
+
+    #[test]
+    fn claude_squad_adapter_is_built_in() {
+        let (adapters, warnings) = load(&[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let adapter = adapters.iter().find(|a| a.id == "claude-squad").unwrap();
+        assert!(!adapter.paths.is_empty());
     }
 
     #[test]

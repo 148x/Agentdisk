@@ -1,0 +1,23 @@
+id = "claude-squad"
+name = "Claude Squad"
+vendor = "smtg-ai"
+docs = ["https://github.com/smtg-ai/claude-squad"]
+policy = "Worktrees and session state stay in ~/.claude-squad until you remove the session."
+processes = ["cs", "cs.exe", "claude-squad", "claude-squad.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "worktrees"
+path = "{home}/.claude-squad/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/.claude-squad/worktrees/"
+documented = true
+note = "One git worktree per session."
+
+[[path]]
+id = "config"
+path = "{home}/.claude-squad"
+class = "protected"
+documented = true
+note = "config.json and state.json (sessions and settings)."
