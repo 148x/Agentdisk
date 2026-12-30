@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Sizes in GB accept decimals: `fit --need 0.5`, `fit --min-free-gb`, `plan --free` and `check --min-free-gb`, and `need_gb` and `free_gb` over MCP. Thanks to @moaedsamer! (#167, #203)
+- `check --strict` exits 1 on a warning, so a CI job can stop before the disk is full. Thanks to @148x! (#171, #205)
+- `scan --markdown` prints the report as Markdown tables to paste in an issue or chat, with the home folder shown as `~`. Thanks to @148x! (#178, #206)
+- `config set <key> <value>` changes one setting and keeps your comments and every other line. Thanks to @148x! (#175, #207)
 - Free space is found when the name of a drive or its folder has a space in it, as network shares on macOS do. Thanks to @148x! (#179, #204)
 - The package caches of vcpkg and Conan 2 are recognized and kept, also when they were moved. Thanks to @youssef061204! (#157, #197)
 
