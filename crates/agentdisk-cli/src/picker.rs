@@ -179,6 +179,9 @@ pub fn require_terminal() -> Result<(), String> {
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
     if text.chars().count() <= max_chars {
         return text.to_string();
     }
@@ -187,19 +190,89 @@ fn truncate(text: &str, max_chars: usize) -> String {
     out
 }
 
-fn render_lines(state: &PickerState, title: &str, items: &[String]) -> Vec<String> {
-    let mut lines = Vec::with_capacity(items.len() + 2);
-    lines.push(truncate(title, 120));
-    for (index, item) in items.iter().enumerate() {
+/// Keep terminal escapes and other control characters in paths out of the screen.
+fn sanitize(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// The slice of items to show so the cursor is always on screen.
+fn visible_range(cursor: usize, total: usize, rows: usize) -> (usize, usize) {
+    if total == 0 || rows == 0 {
+        return (0, 0);
+    }
+    let rows = rows.min(total);
+    let last = cursor.min(total - 1);
+    let half = rows / 2;
+    let start = if last <= half {
+        0
+    } else if last + (rows - half) >= total {
+        total - rows
+    } else {
+        last - half
+    };
+    (start, start + rows)
+}
+
+fn render_lines(
+    state: &PickerState,
+    title: &str,
+    items: &[String],
+    width: usize,
+    height: usize,
+) -> Vec<String> {
+    let width = width.max(1);
+    // Leave one row free below the block so a trailing newline never scrolls
+    // the terminal and invalidates the redraw cursor math.
+    let max_lines = height.saturating_sub(1).max(1);
+    let item_rows = max_lines.saturating_sub(2).max(1);
+    let (start, end) = visible_range(state.cursor(), items.len(), item_rows);
+    let mut lines = Vec::with_capacity(end.saturating_sub(start) + 2);
+    lines.push(truncate(&sanitize(title), width));
+    for (index, item) in items.iter().enumerate().take(end).skip(start) {
         let cursor = if index == state.cursor() { ">" } else { " " };
         let mark = if state.is_selected(index) { "x" } else { " " };
-        lines.push(format!("{cursor} [{mark}] {}", truncate(item, 116)));
+        let item = sanitize(item);
+        lines.push(truncate(&format!("{cursor} [{mark}] {item}"), width));
     }
-    lines.push(format!(
+    let footer = format!(
         "Space select, Up/Down move, Enter continue, q stop ({} selected)",
         state.selected_count()
-    ));
+    );
+    lines.push(truncate(&footer, width));
     lines
+}
+
+/// Terminal size as (columns, rows), falling back to 80x24.
+#[cfg(unix)]
+fn terminal_size() -> (usize, usize) {
+    let Ok(output) = std::process::Command::new("stty")
+        .arg("size")
+        .stdin(std::process::Stdio::inherit())
+        .output()
+    else {
+        return (80, 24);
+    };
+    if !output.status.success() {
+        return (80, 24);
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut parts = text.split_whitespace();
+    let rows = parts.next().and_then(|v| v.parse::<usize>().ok());
+    let cols = parts.next().and_then(|v| v.parse::<usize>().ok());
+    match (cols, rows) {
+        (Some(c), Some(r)) if c > 0 && r > 0 => (c, r),
+        _ => (80, 24),
+    }
+}
+
+#[cfg(windows)]
+fn terminal_size() -> (usize, usize) {
+    win::terminal_size().unwrap_or((80, 24))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn terminal_size() -> (usize, usize) {
+    (80, 24)
 }
 
 fn draw(out: &mut impl Write, lines: &[String], drawn: &mut usize) -> io::Result<()> {
@@ -268,17 +341,61 @@ mod win {
     use std::ffi::c_void;
 
     type Handle = *mut c_void;
+    const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF5;
     const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
     const ENABLE_PROCESSED_INPUT: u32 = 0x0001;
     const ENABLE_LINE_INPUT: u32 = 0x0002;
     const ENABLE_ECHO_INPUT: u32 = 0x0004;
     const ENABLE_VIRTUAL_TERMINAL_INPUT: u32 = 0x0200;
 
+    #[repr(C)]
+    struct Coord {
+        x: i16,
+        y: i16,
+    }
+
+    #[repr(C)]
+    struct SmallRect {
+        left: i16,
+        top: i16,
+        right: i16,
+        bottom: i16,
+    }
+
+    #[repr(C)]
+    struct ConsoleScreenBufferInfo {
+        size: Coord,
+        cursor_position: Coord,
+        attributes: u16,
+        window: SmallRect,
+        maximum_window_size: Coord,
+    }
+
     #[link(name = "kernel32")]
     extern "system" {
         fn GetStdHandle(n_std_handle: u32) -> Handle;
         fn GetConsoleMode(h_console_handle: Handle, lp_mode: *mut u32) -> i32;
         fn SetConsoleMode(h_console_handle: Handle, dw_mode: u32) -> i32;
+        fn GetConsoleScreenBufferInfo(
+            h_console_output: Handle,
+            lp_console_screen_buffer_info: *mut ConsoleScreenBufferInfo,
+        ) -> i32;
+    }
+
+    pub fn terminal_size() -> Option<(usize, usize)> {
+        unsafe {
+            let handle = GetStdHandle(STD_ERROR_HANDLE);
+            if handle.is_null() || handle as isize == -1 {
+                return None;
+            }
+            let mut info = std::mem::zeroed::<ConsoleScreenBufferInfo>();
+            if GetConsoleScreenBufferInfo(handle, &mut info) == 0 {
+                return None;
+            }
+            let cols = i32::from(info.window.right) - i32::from(info.window.left) + 1;
+            let rows = i32::from(info.window.bottom) - i32::from(info.window.top) + 1;
+            (cols > 0 && rows > 0).then_some((cols as usize, rows as usize))
+        }
     }
 
     pub struct RawTerminal {
@@ -344,7 +461,8 @@ pub fn pick(title: &str, items: &[String]) -> Result<Option<Vec<usize>>, String>
     let mut drawn = 0usize;
     let _ = err.write_all(b"\x1b[?25l");
     let outcome: Result<Option<Vec<usize>>, String> = loop {
-        let lines = render_lines(&state, title, items);
+        let (width, height) = terminal_size();
+        let lines = render_lines(&state, title, items, width, height);
         if let Err(e) = draw(&mut err, &lines, &mut drawn) {
             break Err(e.to_string());
         }
@@ -437,10 +555,65 @@ mod tests {
         let mut state = PickerState::new(2);
         state.handle(Key::Toggle);
         state.handle(Key::Down);
-        let lines = render_lines(&state, "Plan test", &["a".repeat(200), "second".into()]);
+        let lines = render_lines(
+            &state,
+            "Plan test",
+            &["a".repeat(200), "second".into()],
+            120,
+            24,
+        );
         assert!(lines[1].starts_with("  [x] "));
         assert!(lines[2].starts_with("> [ ] "));
         assert!(lines[1].contains('…'));
         assert!(lines.last().unwrap().contains("1 selected"));
+    }
+
+    #[test]
+    fn rendering_strips_control_characters_from_items() {
+        let state = PickerState::new(1);
+        let lines = render_lines(
+            &state,
+            "Plan\x1b[2J",
+            &["bad\x1b[31mpath\r\nname\x07".into()],
+            80,
+            24,
+        );
+        assert!(!lines[0].contains('\x1b'));
+        assert!(!lines[1].contains('\x1b'));
+        assert!(!lines[1].contains('\r'));
+        assert!(!lines[1].contains('\n'));
+        assert!(!lines[1].contains('\x07'));
+        assert!(lines[1].contains("bad[31mpathname"));
+    }
+
+    #[test]
+    fn rendering_windows_a_long_list_around_the_cursor() {
+        let items: Vec<String> = (0..60).map(|n| format!("item {n}")).collect();
+        let mut state = PickerState::new(items.len());
+        for _ in 0..40 {
+            state.handle(Key::Down);
+        }
+        let lines = render_lines(&state, "Plan", &items, 80, 10);
+        // Height 10 leaves 9 lines: title, 7 items, footer.
+        assert_eq!(lines.len(), 9);
+        assert!(lines.iter().any(|l| l.starts_with("> [ ] item 40")));
+        assert!(!lines[1].contains("item 0"));
+        assert!(lines.last().unwrap().contains("selected"));
+        // Every line fits the real terminal width.
+        assert!(lines.iter().all(|l| l.chars().count() <= 80));
+    }
+
+    #[test]
+    fn rendering_keeps_a_short_list_whole_and_follows_the_edges() {
+        let items: Vec<String> = (0..60).map(|n| format!("item {n}")).collect();
+        let state = PickerState::new(items.len());
+        let (start, end) = visible_range(0, items.len(), 7);
+        assert_eq!((start, end), (0, 7));
+        let (start, end) = visible_range(59, items.len(), 7);
+        assert_eq!((start, end), (53, 60));
+        let (start, end) = visible_range(30, items.len(), 7);
+        assert_eq!((start, end), (27, 34));
+        let lines = render_lines(&state, "A very long title", &["short".into()], 12, 24);
+        assert!(lines.iter().all(|l| l.chars().count() <= 12));
     }
 }
