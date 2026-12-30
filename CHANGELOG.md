@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sizes in GB accept decimals: `fit --need 0.5`, `fit --min-free-gb`, `plan --free` and `check --min-free-gb`, and `need_gb` and `free_gb` over MCP. Thanks to @moaedsamer! (#167, #203)
+- Free space is found when the name of a drive or its folder has a space in it, as network shares on macOS do. Thanks to @148x! (#179, #204)
+- The package caches of vcpkg and Conan 2 are recognized and kept, also when they were moved. Thanks to @youssef061204! (#157, #197)
+
 ## 0.4.2
 
 - Started with `npx @laaielichter/agentdisk`, on the command line or as an MCP server, agentdisk now shows commands that work there: `npx @laaielichter/agentdisk apply <plan-id>` instead of `agentdisk apply <plan-id>`, which does not exist without an install.
