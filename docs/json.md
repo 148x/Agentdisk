@@ -20,6 +20,14 @@ Read object fields by name and allow additional fields. Version 1 of each object
 - `omitted` is only there with `--top` or `--min-mb` (MCP: `limit`, `min_mb`): for `agents`, `worktrees` and `build_folders`, the `count` and `allocated_bytes` of the rows left out. `summary` always counts everything.
 - `changes` is only there with `--compare`: `since` (time of the earlier scan), `summary` with `before_bytes`, `after_bytes` and `delta_bytes` per total, and the ten biggest changed `items` with `kind`, `label`, `path`, `status` (`new`, `gone`, `grown` or `shrunk`) and `bytes`.
 
+## `history`
+
+```json
+{"schema_version":1,"by":"week","periods":[{"period":"2026-12-28","total_bytes":1024,"delta_bytes":null,"agents":{"claude":512}}]}
+```
+
+`history` reads the file written by `agentdisk scan --save`. Each period is the latest saved scan in that week (`--by week`, the period is its Monday) or month (`--by month`, `YYYY-MM`). `total_bytes` counts agent data, worktrees and build folders; `agents` holds only the allocated agent data per adapter and contains no paths. `delta_bytes` is the change to the previous period, or `null` for the first one. Without `--save`, no file is written. A damaged line in the file is skipped and reported as a warning on stderr.
+
 ## `advise`
 
 ```json

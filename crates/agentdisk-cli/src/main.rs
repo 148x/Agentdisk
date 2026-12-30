@@ -6,7 +6,7 @@ use agentdisk_core::paths::display;
 use agentdisk_core::scan::{self, ScanOptions};
 use agentdisk_core::size::{self, human};
 use agentdisk_core::{
-    adapters, advise, check, compact, compare, config, explain, fit, mcp, VERSION,
+    adapters, advise, check, compact, compare, config, explain, fit, history, mcp, VERSION,
 };
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -74,6 +74,7 @@ LOOK (read-only):
     check       Fast check of free space and agent worktrees (for hooks)
     adapters    List the agents agentdisk knows and where they keep data
     plans       List saved cleanup plans (--prune removes the ones nobody needs)
+    history     How agent disk use changed over saved scans (see scan --save)
     quarantine  Show what earlier cleanups moved aside
 
 CLEAN UP (always reversible first):
@@ -226,9 +227,9 @@ fn full_paths(args: &Args) -> bool {
 fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let mut valued = SCAN_FLAGS.to_vec();
     valued.extend(["compare", "top", "min-mb"]);
-    let a = parse(rest, &valued, &["json", "no-agents", "full-paths"])?;
+    let a = parse(rest, &valued, &["json", "no-agents", "full-paths", "save"])?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.")?;
+        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths] [--save]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--save appends this scan's totals to the history file (see `agentdisk history`).")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -269,6 +270,41 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         outln!("{}", scan::to_json_view(&r, &view).pretty())?;
     } else {
         out!("{}", scan::render_view(&r, &view))?;
+    }
+    if a.has("save") {
+        let path = history::path();
+        history::append(&path, &history::record_from_report(&r))?;
+        let note = format!("Saved to history: {}", display(&path));
+        if a.has("json") {
+            eprintln!("{note}");
+        } else {
+            outln!("{note}")?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_history(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(rest, &["by"], &["json"])?;
+    if a.has("help") {
+        outln!("agentdisk history [--by week|month] [--json]\n\nRead-only overview of disk use over saved scans.\nSave a scan with `agentdisk scan --save`; without --save nothing is stored.\nA damaged line in the history file is skipped with a warning.")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    no_positionals(&a, None)?;
+    let by = match a.one("by") {
+        None | Some("week") => history::By::Week,
+        Some("month") => history::By::Month,
+        Some(other) => return Err(format!("--by expects 'week' or 'month', got '{other}'").into()),
+    };
+    let (records, warnings) = history::load(&history::path());
+    for w in &warnings {
+        eprintln!("warning: {w}");
+    }
+    let periods = history::summarize(&records, by);
+    if a.has("json") {
+        outln!("{}", history::to_json(by, &periods).pretty())?;
+    } else {
+        out!("{}", history::render(by, &periods))?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -987,6 +1023,7 @@ fn run(args: &[String]) -> Result<ExitCode, CliError> {
 fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
     match cmd {
         "scan" => cmd_scan(rest),
+        "history" => cmd_history(rest),
         "size" => cmd_size(rest),
         "explain" => cmd_explain(rest),
         "advise" => cmd_advise(rest),

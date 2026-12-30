@@ -125,7 +125,8 @@ In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works:
 
 | Command | What it does | Changes disk? |
 |---|---|---|
-| `scan [-p dir] [--top N] [--min-mb N] [--full-paths] [--compare file]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows | No |
+| `scan [-p dir] [--top N] [--min-mb N] [--full-paths] [--compare file] [--save]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows. `--save` appends one line with totals per agent to the history file | No |
+| `history [--by week|month] [--json]` | How disk use developed over saved scans, as a table and a small chart; per-agent totals for the latest period | No |
 | `explain <dir>` | What a folder is, who made it, may it be cleaned, and why | No |
 | `size <dir>` | Size, size on disk, freed if deleted | No |
 | `advise [-p dir]` | Shared stores (pnpm, uv), duplicates, caches, Docker/WSL disks, agent settings | No |
