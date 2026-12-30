@@ -504,6 +504,8 @@ pub struct ProjectScan {
     pub repos: Vec<PathBuf>,
     /// Folders with a `.git` file (linked worktrees).
     pub linked: Vec<PathBuf>,
+    /// Folders with a `.jj` directory (Jujutsu workspaces).
+    pub jj: Vec<PathBuf>,
     pub eco: Vec<EcoDir>,
     /// Configured skip folders that were passed by.
     pub skipped: Vec<PathBuf>,
@@ -572,6 +574,8 @@ pub fn walk_with_skip(roots: &[PathBuf], max_depth: usize, skip: &SkipList) -> P
                 } else if ft.is_file() {
                     scan.linked.push(dir.clone());
                 }
+            } else if name == ".jj" && ft.is_dir() {
+                scan.jj.push(dir.clone());
             }
             if ft.is_dir() && !ft.is_symlink() {
                 subdirs.push(name.clone());
@@ -595,7 +599,7 @@ pub fn walk_with_skip(roots: &[PathBuf], max_depth: usize, skip: &SkipList) -> P
                 });
                 continue;
             }
-            if SKIP.contains(&name.as_str()) || name == "node_modules" {
+            if SKIP.contains(&name.as_str()) || name == ".jj" || name == "node_modules" {
                 continue;
             }
             // Hidden folders are skipped, except `.claude` and the `worktrees`
@@ -614,6 +618,7 @@ pub fn walk_with_skip(roots: &[PathBuf], max_depth: usize, skip: &SkipList) -> P
     }
     scan.repos.sort();
     scan.linked.sort();
+    scan.jj.sort();
     scan.eco.sort_by(|a, b| a.path.cmp(&b.path));
     scan.skipped = passed_by.into_iter().collect();
     scan.skipped.sort();
@@ -656,6 +661,9 @@ mod tests {
         fs::create_dir_all(root.join("repo/.git")).unwrap();
         fs::create_dir_all(root.join("wt")).unwrap();
         fs::write(root.join("wt/.git"), "gitdir: /x").unwrap();
+        fs::create_dir_all(root.join("jj-main/.jj/repo")).unwrap();
+        fs::create_dir_all(root.join("jj-linked/.jj")).unwrap();
+        fs::write(root.join("jj-linked/.jj/repo"), "../../jj-main/.jj/repo\n").unwrap();
 
         let scan = walk(std::slice::from_ref(&root), 6);
         let kinds: Vec<&str> = scan.eco.iter().map(|e| e.rule.dir).collect();
@@ -692,6 +700,13 @@ mod tests {
         }
         assert_eq!(scan.repos.len(), 1);
         assert_eq!(scan.linked.len(), 1);
+        assert_eq!(scan.jj.len(), 2);
+        assert!(scan
+            .jj
+            .contains(&crate::paths::canon(&root.join("jj-main"))));
+        assert!(scan
+            .jj
+            .contains(&crate::paths::canon(&root.join("jj-linked"))));
         assert!(rule_for(&crate::paths::canon(&web.join("node_modules"))).is_some());
         assert!(rule_for(&root.join("notes/target")).is_none());
         assert!(rule_for(&root.join("directory-marker/target")).is_none());

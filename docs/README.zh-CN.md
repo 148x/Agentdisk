@@ -4,14 +4,14 @@
 <p align="center"><img src="logo.svg" width="60" height="60" alt="agentdisk 磁盘图标"></p>
 <h1 align="center">agentdisk</h1>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">网站</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">获取 agentdisk</a> · <a href="clients.md">连接你的智能体</a></p>
-<p align="center"><b>面向 AI 编程智能体的可撤销磁盘清理工具。查看 Claude Code、Cursor、Codex 等 32 个以上智能体在你的磁盘上留下了什么，<br>提前判断下一批 worktree 是否放得下，并在不丢工作的情况下找回空间。</b></p>
+<p align="center"><b>面向 AI 编程智能体的可撤销磁盘清理工具。查看 Claude Code、Cursor、Codex 等 40 个以上智能体在你的磁盘上留下了什么，<br>提前判断下一批 worktree 是否放得下，并在不丢工作的情况下找回空间。</b></p>
 <p align="center">
   <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="../LICENSE"><img alt="许可证：MIT 或 Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="平台：Windows、macOS、Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
   <a href="clients.md"><img alt="MCP 服务器" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
-  <a href="#支持的智能体和工具"><img alt="35 个智能体和工具" src="https://img.shields.io/badge/agents%20and%20tools-35-2b7564"></a>
+  <a href="#支持的智能体和工具"><img alt="43 个智能体和工具" src="https://img.shields.io/badge/agents%20and%20tools-43-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub 星标" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -194,6 +194,7 @@ agentdisk scan -p .\projects --json | Out-File last.json -Encoding utf8
 
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
 Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
+gptme · Letta Code · Claude Squad · Superset · Sculptor · Nimbalyst · Emdash · Tabnine ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
 Hugging Face 缓存 · Godot 编辑器 · Playwright · ReversePort
 
@@ -203,7 +204,7 @@ Hugging Face 缓存 · Godot 编辑器 · Playwright · ReversePort
 
 | | agentdisk | 磁盘分析工具（WizTree、dua、WinDirStat） | 构建清理工具（kondo、npkill） | 智能体自带清理 |
 |---|---|---|---|---|
-| 知道目录由哪个智能体创建 | 是，35 个智能体和工具 | 否 | 否 | 只知道自己的 |
+| 知道目录由哪个智能体创建 | 是，43 个智能体和工具 | 否 | 否 | 只知道自己的 |
 | 知道什么可以安全删除 | 是，带 Git 检查 | 否 | 只限构建目录 | 只限自己的数据 |
 | 硬链接字节只计一次 | 是 | 部分 | 否 | — |
 | 撤销 | 隔离区 + 恢复 | 否 | 否 | 各不相同 |

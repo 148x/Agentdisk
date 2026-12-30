@@ -3316,6 +3316,27 @@ fn plan_without_scan_warnings_keeps_its_empty_message() {
     fs::remove_dir_all(&h).unwrap();
 }
 
+fn jj_available() -> bool {
+    Command::new("jj")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn jj_command(home: &Path) -> Command {
+    let mut c = Command::new("jj");
+    c.env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("JJ_USER", "Agentdisk Test")
+        .env("JJ_EMAIL", "test@example.com")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null());
+    c
+}
+
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .arg("-C")
@@ -3371,6 +3392,290 @@ fn worktrees_one_level_deeper_are_listed_once() {
     let count = parse(&out).unwrap();
     let count = count.get("agent_worktrees").unwrap().get("OpenAI Codex");
     assert_eq!(count.and_then(Value::as_u64), Some(2));
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn jj_workspaces_are_listed_explained_and_never_planned() {
+    use agentdisk_core::json::{parse, Value};
+    use agentdisk_core::paths::{canon, display};
+
+    let h = tmp("jj-workspaces");
+    let projects = h.join("projects");
+    let main = projects.join("main");
+    let linked = projects.join("linked");
+    fs::create_dir_all(main.join(".jj/repo")).unwrap();
+    fs::write(main.join("work.txt"), vec![b'a'; 4096]).unwrap();
+    fs::create_dir_all(linked.join(".jj")).unwrap();
+    fs::write(linked.join(".jj/repo"), "../../main/.jj/repo\n").unwrap();
+    fs::write(linked.join("work.txt"), vec![b'b'; 4096]).unwrap();
+    let main_path = display(&canon(&main));
+    let linked_path = display(&canon(&linked));
+    let project_list = projects.to_str().unwrap();
+    let before = files_under(&projects);
+
+    let (code, out, err) = run(&h, &["scan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let report = parse(&out).unwrap();
+    let list = report.get("worktrees").unwrap().as_arr().unwrap();
+    // The main workspace is the repository itself, so it is not a row.
+    assert_eq!(list.len(), 1, "{out}");
+    let path = &linked_path;
+    {
+        let item = list
+            .iter()
+            .find(|w| w.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("missing jj workspace {path}: {out}"));
+        assert_eq!(item.get("jj").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            item.get("repo").and_then(Value::as_str),
+            Some(main_path.as_str())
+        );
+        assert_eq!(item.get("agent").and_then(Value::as_str), Some("jj"));
+        assert_eq!(item.get("head").and_then(Value::as_str), None);
+        assert_eq!(item.get("branch").and_then(Value::as_str), None);
+        assert_eq!(item.get("dirty_files").and_then(Value::as_u64), None);
+        assert_eq!(item.get("locked").and_then(Value::as_bool), Some(false));
+        assert_eq!(item.get("prunable").and_then(Value::as_bool), Some(false));
+        assert_eq!(item.get("orphan").and_then(Value::as_bool), Some(false));
+        let totals = item.get("totals").unwrap();
+        assert!(
+            totals.get("logical_bytes").and_then(Value::as_u64) >= Some(4096),
+            "{totals:?}"
+        );
+        assert!(
+            totals
+                .get("allocated_bytes")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0),
+            "{totals:?}"
+        );
+    }
+
+    let (code, text, err) = run(
+        &h,
+        &["scan", "-p", project_list, "--no-agents", "--full-paths"],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(text.contains("WORKTREES (1)"), "{text}");
+    assert_eq!(text.matches("jj workspace").count(), 1, "{text}");
+    assert!(text.contains(&linked_path), "{text}");
+
+    for path in [&main_path, &linked_path] {
+        let (code, out, err) = run(&h, &["explain", path, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let e = parse(&out).unwrap();
+        assert_eq!(e.get("owner").and_then(Value::as_str), Some("jj"), "{out}");
+        assert_eq!(
+            e.get("verdict").and_then(Value::as_str),
+            Some("keep"),
+            "{out}"
+        );
+        assert_eq!(
+            e.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED),
+            "{out}"
+        );
+        let facts: Vec<&str> = e
+            .get("facts")
+            .unwrap()
+            .as_arr()
+            .unwrap()
+            .iter()
+            .map(|f| f.as_str().unwrap())
+            .collect();
+        assert!(
+            facts.contains(&"This is a Jujutsu (jj) workspace."),
+            "{facts:?}"
+        );
+        assert!(
+            facts.contains(&format!("Repository: {main_path}").as_str()),
+            "{facts:?}"
+        );
+    }
+    let (code, text, err) = run(&h, &["explain", &main_path]);
+    assert_eq!(code, 0, "{err}");
+    assert!(text.contains("This is a Jujutsu (jj) workspace."), "{text}");
+    assert!(text.contains(agentdisk_core::jj::NEVER_PLANNED), "{text}");
+    assert!(text.contains("Verdict: keep"), "{text}");
+
+    let inner = linked.join("work.txt");
+    let (code, out, err) = run(&h, &["explain", inner.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let e = parse(&out).unwrap();
+    assert_eq!(
+        e.get("verdict").and_then(Value::as_str),
+        Some("keep"),
+        "{out}"
+    );
+    let facts: Vec<&str> = e
+        .get("facts")
+        .unwrap()
+        .as_arr()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
+    assert!(
+        facts.contains(&format!("Inside the Jujutsu (jj) workspace {linked_path}.").as_str()),
+        "{facts:?}"
+    );
+    assert!(
+        !h.join("agentdisk").exists(),
+        "scan and explain must not write"
+    );
+
+    let (code, out, err) = run(&h, &["plan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let plan = parse(&out).unwrap();
+    assert!(
+        plan.get("items").unwrap().as_arr().unwrap().is_empty(),
+        "{out}"
+    );
+    let skipped = plan.get("skipped").unwrap().as_arr().unwrap();
+    let path = &linked_path;
+    {
+        let item = skipped
+            .iter()
+            .find(|s| s.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("jj workspace not skipped: {out}"));
+        assert_eq!(
+            item.get("label").and_then(Value::as_str),
+            Some("jj workspace main")
+        );
+        assert_eq!(
+            item.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED)
+        );
+        assert!(
+            item.get("bytes")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0),
+            "{item:?}"
+        );
+    }
+    let hints = plan.get("hints").unwrap().as_arr().unwrap();
+    assert!(
+        hints
+            .iter()
+            .all(|hint| !hint.as_str().is_some_and(|s| s.contains("worktree prune"))),
+        "{hints:?}"
+    );
+
+    let (code, text, err) = run(&h, &["plan", "-p", project_list, "--no-agents"]);
+    assert_eq!(code, 0, "{text}{err}");
+    assert!(text.contains("SKIPPED (1)"), "{text}");
+    assert_eq!(text.matches("jj workspace main").count(), 1, "{text}");
+    assert!(text.contains(agentdisk_core::jj::NEVER_PLANNED), "{text}");
+    assert!(!text.contains("worktree prune"), "{text}");
+    assert_eq!(
+        files_under(&projects),
+        before,
+        "commands changed project files"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn jj_workspaces_from_real_jj_are_scanned() {
+    use agentdisk_core::json::{parse, Value};
+    use agentdisk_core::paths::{canon, display};
+
+    if !jj_available() {
+        return;
+    }
+    let h = tmp("jj-real");
+    let projects = h.join("projects");
+    let main = projects.join("main");
+    fs::create_dir_all(&projects).unwrap();
+    let mut init = jj_command(&h);
+    init.args(["git", "init"]).arg(&main);
+    let out = init.output().unwrap();
+    if !out.status.success() {
+        let _ = fs::remove_dir_all(&main);
+        let mut init = jj_command(&h);
+        init.args(["init", "--git"]).arg(&main);
+        let out = init.output().unwrap();
+        assert!(
+            out.status.success(),
+            "jj init failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    fs::write(main.join("work.txt"), "main\n").unwrap();
+    let linked = projects.join("linked");
+    let mut add = jj_command(&h);
+    add.current_dir(&main)
+        .args(["workspace", "add"])
+        .arg(&linked);
+    let out = add.output().unwrap();
+    assert!(
+        out.status.success(),
+        "jj workspace add failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::write(linked.join("work.txt"), "linked\n").unwrap();
+
+    let mut root = jj_command(&h);
+    root.current_dir(&linked).args(["workspace", "root"]);
+    if let Ok(out) = root.output() {
+        if out.status.success() {
+            let reported = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            assert_eq!(canon(Path::new(&reported)), canon(&linked));
+        }
+    }
+
+    let main_path = display(&canon(&main));
+    let linked_path = display(&canon(&linked));
+    let project_list = projects.to_str().unwrap();
+    let (code, out, err) = run(&h, &["scan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let report = parse(&out).unwrap();
+    let list = report.get("worktrees").unwrap().as_arr().unwrap();
+    // The main workspace is the repository itself, so it is not a row.
+    assert_eq!(list.len(), 1, "{out}");
+    let path = &linked_path;
+    {
+        let item = list
+            .iter()
+            .find(|w| w.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("missing jj workspace {path}: {out}"));
+        assert_eq!(item.get("jj").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            item.get("repo").and_then(Value::as_str),
+            Some(main_path.as_str())
+        );
+        assert_eq!(item.get("agent").and_then(Value::as_str), Some("jj"));
+
+        let (code, out, err) = run(&h, &["explain", path, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let e = parse(&out).unwrap();
+        assert_eq!(
+            e.get("verdict").and_then(Value::as_str),
+            Some("keep"),
+            "{out}"
+        );
+        assert_eq!(
+            e.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED),
+            "{out}"
+        );
+    }
+    let (code, out, err) = run(&h, &["plan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let plan = parse(&out).unwrap();
+    let skipped = plan.get("skipped").unwrap().as_arr().unwrap();
+    let path = &linked_path;
+    {
+        let item = skipped
+            .iter()
+            .find(|s| s.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("jj workspace not skipped: {out}"));
+        assert_eq!(
+            item.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED)
+        );
+    }
     fs::remove_dir_all(h).unwrap();
 }
 

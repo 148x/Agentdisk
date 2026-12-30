@@ -122,7 +122,7 @@ Le plugin démarre le binaire `agentdisk`, donc [installez-le](#installation) d'
 
 ## Agents et outils pris en charge
 
-Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code · Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI · Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio · cache Hugging Face · éditeur Godot · Playwright · ReversePort
+Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code · Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI · gptme · Letta Code · Claude Squad · Superset · Sculptor · Nimbalyst · Emdash · Tabnine · Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio · cache Hugging Face · éditeur Godot · Playwright · ReversePort
 
 Chacun est un petit fichier TOML. Il en manque un, ou un chemin a changé ? [Ajoutez un adaptateur](adapters.md).
 
