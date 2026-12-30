@@ -1,0 +1,35 @@
+id = "sculptor"
+name = "Sculptor"
+vendor = "Imbue"
+docs = ["https://github.com/imbue-ai/sculptor"]
+policy = "Workspaces, cloned repos and app state stay under ~/.sculptor (or SCULPTOR_FOLDER) until you delete them in the app."
+processes = ["Sculptor", "Sculptor.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "workspaces"
+path = "{env:SCULPTOR_FOLDER|home/.sculptor}/workspaces"
+class = "user-data"
+documented = true
+note = "Workspace checkouts and environments created from your repositories."
+
+[[path]]
+id = "repos"
+path = "{env:SCULPTOR_FOLDER|home/.sculptor}/repos"
+class = "user-data"
+documented = true
+note = "Repositories cloned by Sculptor."
+
+[[path]]
+id = "state"
+path = "{env:SCULPTOR_FOLDER|home/.sculptor}/internal"
+class = "user-data"
+documented = true
+note = "App state, Electron profile and logs."
+
+[[path]]
+id = "logs"
+path = "{env:SCULPTOR_FOLDER|home/.sculptor}/internal/logs"
+class = "regenerable"
+documented = true
+note = "Electron and backend logs."
