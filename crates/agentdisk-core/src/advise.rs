@@ -210,6 +210,13 @@ pub fn known_caches() -> Vec<Cache> {
             env("CCACHE_DIR").unwrap_or_else(|| cache_dir("ccache", "ccache", "ccache")),
             "ccache --clear",
         ),
+        cache(
+            "Conda packages cache",
+            env("CONDA_PKGS_DIRS")
+                .and_then(|p| std::env::split_paths(&p).next())
+                .unwrap_or_else(|| h.join(".conda/pkgs")),
+            "conda clean --all",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
