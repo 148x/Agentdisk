@@ -3385,3 +3385,35 @@ fn cmake_build_folders_need_a_cache_file_inside() {
     );
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_ccache_default_and_relocated_folder() {
+    let h = tmp("ccache-advise");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/ccache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/ccache")
+    } else {
+        h.join(".cache/ccache")
+    };
+    let custom = h.join("relocated/ccache");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("abc/cleanup");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("CCACHE_DIR", &custom);
+        } else {
+            cmd.env_remove("CCACHE_DIR");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the ccache"), "{text}");
+        assert!(
+            text.contains("ccache --clear") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
