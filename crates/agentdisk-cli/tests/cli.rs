@@ -2913,6 +2913,75 @@ fn explain_names_a_shared_package_cache_and_its_cleanup() {
 }
 
 #[test]
+fn explain_recognizes_default_and_relocated_cpp_caches() {
+    let h = tmp("cpp-caches");
+    let default_vcpkg = if cfg!(windows) {
+        h.join("AppData/Local/vcpkg/archives")
+    } else {
+        h.join(".cache/vcpkg/archives")
+    };
+    let custom_vcpkg = h.join("relocated/vcpkg");
+    let custom_conan = h.join("relocated/conan");
+
+    for (folder, name, hint, relocated) in [
+        (
+            default_vcpkg,
+            "vcpkg binary cache",
+            "vcpkg help binarycaching",
+            false,
+        ),
+        (
+            custom_vcpkg.clone(),
+            "vcpkg binary cache",
+            "vcpkg help binarycaching",
+            true,
+        ),
+        (
+            h.join(".conan2/p"),
+            "Conan package cache",
+            "conan cache clean",
+            false,
+        ),
+        (
+            custom_conan.join("p"),
+            "Conan package cache",
+            "conan cache clean",
+            true,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("VCPKG_DEFAULT_BINARY_CACHE", &custom_vcpkg)
+                .env("CONAN_HOME", &custom_conan);
+        } else {
+            cmd.env_remove("VCPKG_DEFAULT_BINARY_CACHE")
+                .env_remove("CONAN_HOME");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+
+    let settings = custom_conan.join("profiles");
+    fs::create_dir_all(&settings).unwrap();
+    let out = bin(&h)
+        .env("CONAN_HOME", &custom_conan)
+        .arg("explain")
+        .arg(settings)
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("Conan package cache"));
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn cmake_build_folders_need_a_cache_file_inside() {
     let h = tmp("cmake");
     for (name, configured) in [("yes", true), ("no", false)] {
