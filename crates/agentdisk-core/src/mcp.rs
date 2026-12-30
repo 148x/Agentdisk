@@ -31,6 +31,17 @@ fn projects_schema() -> Value {
     ])
 }
 
+fn agent_schema() -> Value {
+    Value::obj(vec![
+        ("type", "array".into()),
+        ("items", Value::obj(vec![("type", "string".into())])),
+        (
+            "description",
+            "Only show these adapter ids, for example [\"codex\"]. Defaults to all agents.".into(),
+        ),
+    ])
+}
+
 fn tool(name: &str, title: &str, desc: &str, props: Vec<(&str, Value)>, read_only: bool) -> Value {
     Value::obj(vec![
         ("name", name.into()),
@@ -93,6 +104,7 @@ pub fn tools() -> Value {
                 ("projects", projects_schema()),
                 ("limit", num("Rows per list, biggest first (default 20; 0 = all). The summary always counts everything.")),
                 ("min_mb", num("Leave out rows smaller than this many MiB (default 0).")),
+                ("agent", agent_schema()),
                 json(),
             ],
             true,
@@ -275,6 +287,23 @@ fn projects_arg(args: &Value, cfg: &config::Config) -> Result<Vec<PathBuf>, Stri
     }
 }
 
+fn agent_arg(args: &Value) -> Result<Vec<String>, String> {
+    let expected = "'agent' must be a list of adapter ids, for example [\"codex\"]";
+    match args.get("agent") {
+        None => Ok(Vec::new()),
+        Some(value) => value
+            .as_arr()
+            .ok_or(expected)?
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| expected.to_string())
+            })
+            .collect(),
+    }
+}
+
 fn days_arg(args: &Value, name: &str, default: u64) -> Result<u64, String> {
     let Some(value) = args.get(name) else {
         return Ok(default);
@@ -339,10 +368,14 @@ fn json_requested(args: &Value) -> Result<bool, String> {
 pub fn call(name: &str, args: &Value) -> Result<String, String> {
     let cfg = config::load();
     let scan_opts = |args: &Value| -> Result<ScanOptions, String> {
+        let adapter_dirs = cfg.adapters.clone();
+        let agent_ids = agent_arg(args)?;
+        scan::validate_agent_ids(&agent_ids, &adapter_dirs)?;
         Ok(ScanOptions {
             projects: projects_arg(args, &cfg)?,
-            adapter_dirs: cfg.adapters.clone(),
+            adapter_dirs,
             max_depth: cfg.max_depth,
+            agent_ids,
             ..ScanOptions::default()
         })
     };
@@ -642,6 +675,37 @@ mod tests {
                 "'projects' must be a list of folder paths, for example [\"/home/me/code\"]"
             );
         }
+    }
+
+    #[test]
+    fn mcp_agent_rejects_wrong_types_and_accepts_ids() {
+        for value in [
+            Value::Null,
+            "codex".into(),
+            true.into(),
+            5u64.into(),
+            Value::obj(vec![]),
+            Value::Arr(vec!["codex".into(), 5u64.into()]),
+            Value::Arr(vec![Value::Null]),
+        ] {
+            let error = agent_arg(&Value::obj(vec![("agent", value)])).unwrap_err();
+            assert_eq!(
+                error,
+                "'agent' must be a list of adapter ids, for example [\"codex\"]"
+            );
+        }
+        assert_eq!(
+            agent_arg(&Value::obj(vec![])).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            agent_arg(&Value::obj(vec![(
+                "agent",
+                Value::Arr(vec!["codex".into(), "claude-code".into()])
+            )]))
+            .unwrap(),
+            vec!["codex".to_string(), "claude-code".to_string()]
+        );
     }
 
     #[test]

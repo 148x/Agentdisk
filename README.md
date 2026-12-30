@@ -138,7 +138,7 @@ steps, a complete job example and how to gate a job with `agentdisk fit --need 2
 
 | Command | What it does | Changes disk? |
 |---|---|---|
-| `scan [-p dir] [--top N] [--min-mb N] [--markdown] [--full-paths] [--compare file]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows. `--markdown` prints tables with home folders as `~` for sharing | No |
+| `scan [-p dir] [--agent id]... [--top N] [--min-mb N] [--markdown] [--full-paths] [--compare file]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows. `--agent` shows only the chosen agents. `--markdown` prints tables with home folders as `~` for sharing | No |
 | `explain <dir>` | What a folder is, who made it, may it be cleaned, and why | No |
 | `size <dir>` | Size, size on disk, freed if deleted | No |
 | `advise [-p dir]` | Shared stores (pnpm, uv), duplicates, caches, Docker/WSL disks, agent settings | No |

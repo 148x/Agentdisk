@@ -645,6 +645,96 @@ fn scan_finds_fake_agent_data_and_is_read_only() {
 }
 
 #[test]
+fn scan_agent_limits_data_and_worktrees_and_rejects_unknown_ids() {
+    let h = tmp("scan-agent");
+    fs::create_dir_all(h.join(".claude/projects/x")).unwrap();
+    fs::write(h.join(".claude/projects/x/s.jsonl"), vec![b'x'; 4096]).unwrap();
+    fs::create_dir_all(h.join(".cursor/projects")).unwrap();
+    fs::write(h.join(".cursor/projects/t.json"), b"{}").unwrap();
+    fs::create_dir_all(h.join(".codex/worktrees/demo")).unwrap();
+    fs::write(h.join(".codex/worktrees/demo/file"), b"data").unwrap();
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "claude-code", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(&out).unwrap();
+    let agents = v.get("agents").unwrap().as_arr().unwrap();
+    assert!(!agents.is_empty(), "{out}");
+    assert!(agents
+        .iter()
+        .all(|a| a.get("adapter").unwrap().as_str() == Some("claude-code")));
+    assert!(
+        v.get("worktrees").unwrap().as_arr().unwrap().is_empty(),
+        "{out}"
+    );
+    assert_eq!(
+        v.get("summary")
+            .unwrap()
+            .get("worktree_bytes")
+            .unwrap()
+            .as_u64(),
+        Some(0)
+    );
+    assert_eq!(v.get("schema_version").unwrap().as_u64(), Some(1));
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "codex", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(&out).unwrap();
+    let worktrees = v.get("worktrees").unwrap().as_arr().unwrap();
+    assert_eq!(worktrees.len(), 1, "{out}");
+    assert_eq!(worktrees[0].get("agent").unwrap().as_str(), Some("codex"));
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "--agent",
+            "claude-code",
+            "--agent",
+            "cursor",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(&out).unwrap();
+    let ids: Vec<&str> = v
+        .get("agents")
+        .unwrap()
+        .as_arr()
+        .unwrap()
+        .iter()
+        .map(|a| a.get("adapter").unwrap().as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&"claude-code") && ids.contains(&"cursor"),
+        "{ids:?}"
+    );
+    assert!(!ids.contains(&"codex"), "{ids:?}");
+    assert!(
+        v.get("worktrees").unwrap().as_arr().unwrap().is_empty(),
+        "{out}"
+    );
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "codex"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("demo"), "{out}");
+    assert!(!out.contains("Claude Code"), "{out}");
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "nope"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("unknown agent 'nope'"), "{err}");
+    assert!(
+        err.contains("claude-code") && err.contains("codex"),
+        "{err}"
+    );
+
+    let (code, out, err) = run(&h, &["scan", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--agent"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn size_command() {
     let h = tmp("size");
     fs::write(h.join("f"), vec![0u8; 3000]).unwrap();
