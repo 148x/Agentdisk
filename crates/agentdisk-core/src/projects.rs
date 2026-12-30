@@ -418,6 +418,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "dune build",
     },
+    EcoRule {
+        dir: "_build",
+        ecosystem: "erlang",
+        markers: &["rebar.config"],
+        editor: None,
+        rebuild: "rebar3 compile",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -749,6 +756,22 @@ mod tests {
         let rule = rule_for(&marked).expect("marked folder");
         assert_eq!(rule.ecosystem, "ocaml");
         assert_eq!(rule.rebuild, "dune build");
+        let unmarked = root.join("notes/_build");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_erlang_rebar_build_dir_with_marker_only() {
+        let root = temp_dir("eco_erlang-rebar-build");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("_build/cache")).unwrap();
+        fs::write(project.join("rebar.config"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("_build"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "erlang");
+        assert_eq!(rule.rebuild, "rebar3 compile");
         let unmarked = root.join("notes/_build");
         fs::create_dir_all(&unmarked).unwrap();
         assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
