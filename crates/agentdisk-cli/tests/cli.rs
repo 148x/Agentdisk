@@ -4039,3 +4039,35 @@ fn explain_recognizes_cabal_and_stack_caches() {
     }
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_zig_global_cache() {
+    let h = tmp("zig-cache");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/zig")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/zig")
+    } else {
+        h.join(".cache/zig")
+    };
+    let custom = h.join("relocated/zig");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("o/hash");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("ZIG_GLOBAL_CACHE_DIR", &custom);
+        } else {
+            cmd.env_remove("ZIG_GLOBAL_CACHE_DIR");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Zig global cache"), "{text}");
+        assert!(
+            text.contains("Zig rebuilds its global cache") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
