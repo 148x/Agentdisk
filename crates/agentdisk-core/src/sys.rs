@@ -104,6 +104,30 @@ pub fn volume_of(path: &Path) -> Option<String> {
     }
 }
 
+/// Parse `df -Pk` output into available and total bytes.
+///
+/// The filesystem and mount point columns can contain spaces, so the
+/// percentage column is used as the anchor instead of fixed positions.
+#[cfg(any(not(windows), test))]
+fn parse_df_output(text: &str) -> Option<(u64, u64)> {
+    let line = text.lines().skip(1).find(|line| !line.trim().is_empty())?;
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    let capacity = cols.iter().position(|col| {
+        col.strip_suffix('%')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })?;
+    if capacity < 3 || cols.len() <= capacity + 1 {
+        return None;
+    }
+    let used_percent: u64 = cols[capacity].strip_suffix('%')?.parse().ok()?;
+    if used_percent > 100 {
+        return None;
+    }
+    let total: u64 = cols[capacity - 3].parse().ok()?;
+    let avail: u64 = cols[capacity - 1].parse().ok()?;
+    Some((avail.checked_mul(1024)?, total.checked_mul(1024)?))
+}
+
 /// Free and total bytes on the volume holding `path`.
 pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     let existing = path.ancestors().find(|p| p.exists())?;
@@ -115,12 +139,10 @@ pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     {
         // POSIX `df -Pk` is on Linux and macOS: 1K-blocks, used, available.
         let out = Command::new("df").arg("-Pk").arg(existing).output().ok()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        let line = text.lines().nth(1)?;
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        let total: u64 = cols.get(1)?.parse().ok()?;
-        let avail: u64 = cols.get(3)?.parse().ok()?;
-        Some((avail * 1024, total * 1024))
+        if !out.status.success() {
+            return None;
+        }
+        parse_df_output(&String::from_utf8_lossy(&out.stdout))
     }
 }
 
@@ -362,5 +384,60 @@ mod win {
         // SAFETY: NUL-terminated name and valid out-pointers.
         let ok = unsafe { GetDiskFreeSpaceExW(name.as_ptr(), &mut avail, &mut total, &mut free) };
         (ok != 0).then_some((avail, total))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_df_output;
+
+    const HEADER: &str = "Filesystem 1024-blocks Used Available Capacity Mounted on\n";
+
+    #[test]
+    fn parse_df_output_reads_a_normal_line() {
+        let text = format!("{HEADER}/dev/disk1s1 100000000 40000000 60000000 40% /\n");
+        assert_eq!(
+            parse_df_output(&text),
+            Some((60_000_000 * 1024, 100_000_000 * 1024))
+        );
+    }
+
+    #[test]
+    fn parse_df_output_handles_a_filesystem_with_spaces() {
+        let text =
+            format!("{HEADER}//server/My Share 102400000 40000000 62400000 40% /Volumes/Data\n");
+        assert_eq!(
+            parse_df_output(&text),
+            Some((62_400_000 * 1024, 102_400_000 * 1024))
+        );
+    }
+
+    #[test]
+    fn parse_df_output_handles_a_mount_point_with_spaces() {
+        let text = format!(
+            "{HEADER}//server/My Share 102400000 40000000 62400000 40% /Volumes/My Share\n"
+        );
+        assert_eq!(
+            parse_df_output(&text),
+            Some((62_400_000 * 1024, 102_400_000 * 1024))
+        );
+    }
+
+    #[test]
+    fn parse_df_output_rejects_lines_it_cannot_read() {
+        assert_eq!(parse_df_output(""), None);
+        assert_eq!(parse_df_output(HEADER), None);
+        assert_eq!(
+            parse_df_output(&format!("{HEADER}/dev/diskN 100 50 50 ? /mnt\n")),
+            None
+        );
+        assert_eq!(
+            parse_df_output(&format!("{HEADER}/dev/diskN 100 50 50 40%\n")),
+            None
+        );
+        assert_eq!(
+            parse_df_output(&format!("{HEADER}/dev/diskN 100 50 50 140% /mnt\n")),
+            None
+        );
     }
 }
