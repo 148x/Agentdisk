@@ -111,6 +111,16 @@ By hand: take the archive for your system from the
 [Releases page](https://github.com/laaielichter/agentdisk/releases/latest), unpack it and put
 `agentdisk` on your `PATH`. `SHA256SUMS.txt` lists the checksums.
 
+Every release archive also has a GitHub build attestation that proves it was built by this
+repository's own release workflow. With the [GitHub CLI](https://cli.github.com) installed, check a
+download yourself:
+
+```sh
+gh attestation verify agentdisk-v0.5.0-x86_64-unknown-linux-gnu.tar.gz --repo laaielichter/Agentdisk
+```
+
+The install scripts do not need the GitHub CLI; they keep checking `SHA256SUMS.txt`.
+
 Or build from source with [Rust](https://rustup.rs) 1.82 or newer:
 
 ```sh
