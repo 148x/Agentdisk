@@ -131,7 +131,7 @@ In een checkout op Windows doet `.\scripts\install.ps1` hetzelfde. Controleer of
 | `plan [-p dir] [--free GB] [--full-paths]` | Slaat een opruimplan op; met `--free` alleen genoeg voor die ruimte | Schrijft een planbestand |
 | `plans` | Opgeslagen plannen, nieuwste eerst, met grootte en of ze zijn toegepast | Nee |
 | `plans --prune [--older-than DAYS] [--dry-run]` | Verwijdert opgeslagen planbestanden die niemand nodig heeft: lege, herstelde en geleegde plannen, en nooit-toegepaste plannen ouder dan 30 dagen (of DAYS). Nooit een toegepast plan. `--dry-run` toont ze alleen | Verwijdert planbestanden |
-| `apply <id>` | Verplaatst planitems naar de quarantaine (vraagt om een code). Gebruik `--only 1,3` of `--skip 2` met de itemnummers uit het plan | Verplaatst bestanden |
+| `apply <id>` | Verplaatst planitems naar de quarantaine (vraagt om een code). Gebruik `--only 1,3` of `--skip 2` met de itemnummers uit het plan, of `--pick` om uit een lijst te kiezen | Verplaatst bestanden |
 | `restore <id>` | Zet ze terug | Verplaatst bestanden |
 | `purge` | Verwijdert items in quarantaine ouder dan 7 dagen (vraagt jou) | Verwijdert |
 | `compact <dir>` | Windows WOF-compressie voor mappen die vooral worden gelezen | Comprimeert |

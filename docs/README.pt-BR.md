@@ -131,7 +131,7 @@ Em um checkout no Windows, `.\scripts\install.ps1` faz o mesmo. Verifique se fun
 | `plan [-p dir] [--free GB] [--full-paths]` | Salva um plano de limpeza; com `--free`, só o suficiente para esse espaço | Escreve um arquivo de plano |
 | `plans` | Planos salvos, mais recentes primeiro, com tamanho e se foram aplicados | Não |
 | `plans --prune [--older-than DAYS] [--dry-run]` | Remove arquivos de plano que ninguém precisa: planos vazios, restaurados e limpos, e planos nunca aplicados com mais de 30 dias (ou DAYS). Nunca um plano aplicado. `--dry-run` só lista | Apaga arquivos de plano |
-| `apply <id>` | Move os itens do plano para a quarentena (pede um código). Use `--only 1,3` ou `--skip 2` com os números dos itens do plano | Move arquivos |
+| `apply <id>` | Move os itens do plano para a quarentena (pede um código). Use `--only 1,3` ou `--skip 2` com os números dos itens do plano, ou `--pick` para escolher em uma lista | Move arquivos |
 | `restore <id>` | Devolve os itens | Move arquivos |
 | `purge` | Apaga itens em quarentena com mais de 7 dias (pergunta a você) | Apaga |
 | `compact <dir>` | Compressão WOF do Windows para pastas lidas com frequência | Comprime |

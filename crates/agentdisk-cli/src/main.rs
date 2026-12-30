@@ -734,9 +734,9 @@ fn cmd_apply(rest: &[String]) -> Result<ExitCode, CliError> {
                     "{:>4}  {:>10}  {}  {}  ({})",
                     index + 1,
                     human(item.bytes),
+                    display(&item.path),
                     item.label,
-                    item.reason,
-                    display(&item.path)
+                    item.reason
                 )
             })
             .collect();

@@ -14,8 +14,28 @@ documented = true
 note = "Settings, agent memory, mods and skills."
 
 [[path]]
+id = "local-backend"
+path = "{env:LETTA_CONFIG_DIR|home/.letta}/lc-local-backend"
+class = "protected"
+documented = true
+note = "Local conversations and memory, and the sign-ins of model providers (providers/auth.json)."
+
+[[path]]
+id = "local-backend-moved"
+path = "{env:LETTA_LOCAL_BACKEND_DIR}"
+class = "protected"
+documented = true
+note = "The same folder, when LETTA_LOCAL_BACKEND_DIR moves it."
+
+[[path]]
 id = "transcripts"
-path = "{env:LETTA_LOCAL_BACKEND_DIR|home/.letta/lc-local-backend}"
+path = "{env:LETTA_CONFIG_DIR|home/.letta}/transcripts"
 class = "user-data"
 documented = true
-note = "Local backend conversations (conversation.json, messages.jsonl, memfs)."
+
+[[path]]
+id = "transcripts-moved"
+path = "{env:LETTA_TRANSCRIPT_ROOT}"
+class = "user-data"
+documented = true
+note = "The same folder, when LETTA_TRANSCRIPT_ROOT moves it."

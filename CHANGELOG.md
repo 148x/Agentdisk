@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- `apply --pick` lists the items of a plan in the terminal: choose with the arrow keys and the space bar. The checks and the question before anything moves stay the same. Thanks to @148x! (#189, #237)
+- Letta Code: the local backend and the transcripts are found when `LETTA_CONFIG_DIR`, `LETTA_LOCAL_BACKEND_DIR` or `LETTA_TRANSCRIPT_ROOT` moves them, and the folder with provider sign-ins is protected. Thanks to @ruslanudintsev-ai for checking the source! (#277)
+
 ## 0.5.0
 
 Almost all of this release was made by contributors. Thank you, @148x, @mbogdanov and @moaedsamer!
