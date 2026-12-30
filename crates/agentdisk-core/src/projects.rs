@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: "Carthage",
+        ecosystem: "carthage",
+        markers: &["Cartfile"],
+        editor: None,
+        rebuild: "carthage bootstrap",
+    },
 ];
 
 /// Folder names never descended into while walking.
