@@ -3862,3 +3862,54 @@ fn explain_recognizes_conda_package_cache_default_and_relocated() {
     }
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_coursier_and_ivy_caches() {
+    let h = tmp("scala-caches");
+    let default_coursier = if cfg!(windows) {
+        h.join("AppData/Local/Coursier/cache/v1")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/Coursier/v1")
+    } else {
+        h.join(".cache/coursier/v1")
+    };
+    let custom = h.join("relocated/coursier");
+    for (folder, name, hint, relocated) in [
+        (
+            default_coursier,
+            "Coursier cache",
+            "Coursier downloads artifacts again",
+            false,
+        ),
+        (
+            custom.clone(),
+            "Coursier cache",
+            "Coursier downloads artifacts again",
+            true,
+        ),
+        (
+            h.join(".ivy2/cache"),
+            "Ivy cache",
+            "Ivy downloads dependencies again",
+            false,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("COURSIER_CACHE", &custom);
+        } else {
+            cmd.env_remove("COURSIER_CACHE");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
