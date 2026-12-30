@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: "target",
+        ecosystem: "scala",
+        markers: &["build.sbt"],
+        editor: None,
+        rebuild: "sbt compile",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -560,5 +567,21 @@ mod tests {
                 rule.markers
             );
         }
+    }
+
+    #[test]
+    fn recognizes_scala_sbt_target_dir_with_marker_only() {
+        let root = temp_dir("eco_scala-sbt-target");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("target/cache")).unwrap();
+        fs::write(project.join("build.sbt"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("target"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "scala");
+        assert_eq!(rule.rebuild, "sbt compile");
+        let unmarked = root.join("notes/target");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
