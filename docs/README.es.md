@@ -141,7 +141,7 @@ el binario `agentdisk`, así que primero [instálalo](#instalación).
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
 Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
-caché de Hugging Face · editor Godot · Playwright · ReversePort
+caché de Hugging Face · editor Godot · Playwright · ReversePort · Letta Code
 
 Cada uno tiene un archivo TOML pequeño. ¿Falta alguno o cambió una ruta? [Agrega un adaptador](adapters.md).
 
@@ -149,7 +149,7 @@ Cada uno tiene un archivo TOML pequeño. ¿Falta alguno o cambió una ruta? [Agr
 
 | | agentdisk | Analizadores de disco (WizTree, dua, WinDirStat) | Limpiadores de compilación (kondo, npkill) | Limpieza propia de los agentes |
 |---|---|---|---|---|
-| Sabe qué agente creó una carpeta | Sí, 34 agentes y herramientas | No | No | Solo la propia |
+| Sabe qué agente creó una carpeta | Sí, 35 agentes y herramientas | No | No | Solo la propia |
 | Sabe qué es seguro borrar | Sí, con comprobaciones de Git | No | Solo carpetas de compilación | Solo sus propios datos |
 | Cuenta los bytes enlazados físicamente una sola vez | Sí | Algunos | No | — |
 | Opción de deshacer | Cuarentena + restauración | No | No | Depende |
