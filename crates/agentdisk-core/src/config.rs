@@ -558,7 +558,8 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
 
 /// Change one setting in `config.toml` and show the resulting value.
 pub fn set_value(key: &str, value: &str) -> Result<(), String> {
-    let path = path();
+    // The real file, so a config.toml that links to a dotfiles folder stays a link.
+    let path = paths::canon(&path());
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),

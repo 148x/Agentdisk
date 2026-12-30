@@ -559,6 +559,32 @@ fn scan_markdown_hides_home_and_escapes_pipes() {
     assert!(out.contains('~'), "{out}");
     assert!(!out.contains(&home), "{out}");
 
+    // Warnings and the changes since a saved scan do not give the home folder away either.
+    let (code, saved, err) = run(&h, &["scan", "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let before = h.join("before.json");
+    fs::write(&before, saved).unwrap();
+    let missing = h.join("no-such-folder");
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            project.to_str().unwrap(),
+            "-p",
+            missing.to_str().unwrap(),
+            "--no-agents",
+            "--markdown",
+            "--compare",
+            before.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("no-such-folder"), "{out}");
+    assert!(out.contains("```text\nCHANGES since"), "{out}");
+    assert!(!out.contains(&home), "{out}");
+    assert!(!out.contains(h.to_str().unwrap()), "{out}");
+
     let (code, out, err) = run(&h, &["scan", "--help"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("--markdown"), "{out}");

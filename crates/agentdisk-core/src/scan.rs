@@ -624,7 +624,7 @@ pub fn render_markdown_view(r: &Report, view: &View) -> String {
     if !r.warnings.is_empty() {
         out.push_str("\n## WARNINGS\n\n");
         for w in &r.warnings {
-            out.push_str(&format!("- {}\n", markdown_cell(w)));
+            out.push_str(&format!("- {}\n", markdown_cell(&hide_home(w))));
         }
     }
     let cmd = util::cmd();
@@ -679,10 +679,36 @@ fn markdown_path(path: &Path) -> String {
     display(path)
 }
 
+/// Shows home folders as `~` in running text, such as a warning, for reports that people share.
+pub fn hide_home(text: &str) -> String {
+    let home = paths::home();
+    let mut homes = vec![display(&home), display(&canon(&home))];
+    homes.extend(homes.clone().iter().map(|h| h.replace('\\', "/")));
+    homes.sort_by_key(|h| std::cmp::Reverse(h.len()));
+    homes.dedup();
+    let mut text = text.to_string();
+    for home in homes.iter().filter(|h| h.len() > 3) {
+        let mut out = String::new();
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(home.as_str()) {
+            let after = &rest[at + home.len()..];
+            out.push_str(&rest[..at]);
+            // "/home/al" is not the start of "/home/alice".
+            let whole = !after.starts_with(|c: char| c.is_alphanumeric() || "-_.".contains(c));
+            out.push_str(if whole { "~" } else { home });
+            rest = after;
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    text
+}
+
 fn path_cell(path: &Path, max: usize, full_paths: bool, kind: RenderKind) -> String {
     match kind {
         RenderKind::Text => util::table_path(path, max, full_paths),
-        RenderKind::Markdown => markdown_path(path),
+        // As code: Markdown would read `__pycache__` as bold and drop the backslash in `\\.venv`.
+        RenderKind::Markdown => format!("`{}`", markdown_path(path).replace('`', "'")),
     }
 }
 
@@ -841,7 +867,8 @@ fn markdown_omitted(omitted: Omitted) -> String {
         return String::new();
     }
     format!(
-        "_… and {} smaller ({}) not shown_\n",
+        // Without the empty line this would become a row of the table.
+        "\n_… and {} smaller ({}) not shown_\n",
         omitted.count,
         human(omitted.bytes)
     )
@@ -1149,10 +1176,21 @@ mod tests {
         assert!(md.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"));
         assert!(md.contains(&shown_path.replace('|', "\\|")), "{md}");
         assert!(!md.contains(&display(&home)), "{md}");
-        assert!(md.contains("_… and 1 smaller"), "{md}");
+        assert!(md.contains("|\n\n_… and 1 smaller"), "{md}");
         assert!(md.contains("## SUMMARY"), "{md}");
         // The text view is unchanged and still cuts long paths.
         assert!(render_view(&report, &view).contains("DEPENDENCY & BUILD FOLDERS (2)"));
+    }
+
+    #[test]
+    fn hide_home_replaces_only_the_whole_home_folder() {
+        let home = display(&paths::home());
+        assert_eq!(
+            hide_home(&format!("not found: {home}/code, {home}")),
+            "not found: ~/code, ~"
+        );
+        let other = format!("not found: {home}2/code");
+        assert_eq!(hide_home(&other), other);
     }
 
     #[test]

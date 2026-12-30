@@ -272,9 +272,9 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
             outln!("{}", snapshot.pretty())?;
         } else if a.has("markdown") {
             out!(
-                "{}{}",
+                "{}\n```text\n{}\n```\n",
                 scan::render_markdown_view(&r, &view),
-                changes.render(view.full_paths)
+                scan::hide_home(changes.render(true).trim())
             )?;
         } else {
             out!(
