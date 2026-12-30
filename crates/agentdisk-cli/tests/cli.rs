@@ -1872,6 +1872,41 @@ fn mcp_explain_and_advise_return_cli_json() {
 }
 
 #[test]
+fn mcp_progress_messages_only_when_asked() {
+    use std::io::Write;
+    let h = tmp("mcp-progress");
+    let mut child = bin(&h)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"t","version":"1"}}}}}}"#).unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"agentdisk_check","arguments":{{}},"_meta":{{"progressToken":7}}}}}}"#).unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"agentdisk_check","arguments":{{}}}}}}"#).unwrap();
+    }
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    for l in &lines {
+        agentdisk_core::json::parse(l).unwrap();
+    }
+    // initialize reply, progress 0, progress 1, result, result (no progress for call 3)
+    assert_eq!(lines.len(), 5, "{text}");
+    assert!(
+        lines[1].contains("notifications/progress") && lines[1].contains("\"progressToken\":7")
+    );
+    assert!(lines[2].contains("notifications/progress"));
+    assert!(lines[3].contains("\"id\":2") && lines[3].contains("result"));
+    assert!(lines[4].contains("\"id\":3") && lines[4].contains("result"));
+    assert!(!lines[4].contains("notifications/progress"));
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn mcp_over_stdio() {
     use std::io::Write;
     let h = tmp("mcp");

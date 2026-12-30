@@ -370,8 +370,29 @@ fn error(id: &Value, code: i64, msg: &str) -> Value {
     ])
 }
 
+fn progress_event(token: &Value, progress: u64, message: String) -> Value {
+    Value::obj(vec![
+        ("jsonrpc", "2.0".into()),
+        ("method", "notifications/progress".into()),
+        (
+            "params",
+            Value::obj(vec![
+                ("progressToken", token.clone()),
+                ("progress", progress.into()),
+                ("message", message.into()),
+            ]),
+        ),
+    ])
+}
+
 /// Handle one message. `None` for notifications.
 pub fn handle(msg: &Value) -> Option<Value> {
+    handle_events(msg, &mut Vec::new())
+}
+
+/// Handle one message and collect any notifications (progress) to send before
+/// the reply. Progress goes out only when the client asked with `progressToken`.
+pub fn handle_events(msg: &Value, events: &mut Vec<Value>) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(Value::obj(vec![]));
@@ -423,10 +444,21 @@ pub fn handle(msg: &Value) -> Option<Value> {
             {
                 return Some(error(&id, -32602, &format!("unknown tool '{name}'")));
             }
+            let token = params
+                .get("_meta")
+                .and_then(|m| m.get("progressToken"))
+                .cloned()
+                .filter(|t| !matches!(t, Value::Null));
+            if let Some(t) = &token {
+                events.push(progress_event(t, 0, format!("running {name}")));
+            }
             let (text, is_error) = match call(name, &args) {
                 Ok(t) => (t, false),
                 Err(e) => (e, true),
             };
+            if let Some(t) = &token {
+                events.push(progress_event(t, 1, format!("finished {name}")));
+            }
             response(
                 &id,
                 Value::obj(vec![
@@ -454,18 +486,25 @@ pub fn serve() -> io::Result<()> {
         if line.trim().is_empty() {
             continue;
         }
+        let mut events: Vec<Value> = Vec::new();
         let reply = match json::parse(&line) {
             Ok(Value::Arr(batch)) => {
-                let replies: Vec<Value> = batch.iter().filter_map(handle).collect();
+                let replies: Vec<Value> = batch
+                    .iter()
+                    .filter_map(|m| handle_events(m, &mut events))
+                    .collect();
                 (!replies.is_empty()).then_some(Value::Arr(replies))
             }
-            Ok(msg) => handle(&msg),
+            Ok(msg) => handle_events(&msg, &mut events),
             Err(e) => Some(error(&Value::Null, -32700, &format!("parse error: {e}"))),
         };
+        for ev in events {
+            writeln!(stdout, "{ev}")?;
+        }
         if let Some(r) = reply {
             writeln!(stdout, "{r}")?;
-            stdout.flush()?;
         }
+        stdout.flush()?;
     }
     Ok(())
 }
@@ -585,6 +624,39 @@ mod tests {
                 "MCP must not expose {forbidden}"
             );
         }
+    }
+
+    #[test]
+    fn progress_only_when_asked_and_before_the_answer() {
+        let with = json::parse(
+            r#"{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"agentdisk_check","arguments":{},"_meta":{"progressToken":"tok-1"}}}"#,
+        )
+        .unwrap();
+        let mut events = Vec::new();
+        let reply = handle_events(&with, &mut events).unwrap();
+        assert!(reply.get("result").is_some());
+        assert!(!events.is_empty());
+        let mut last = 0;
+        for ev in &events {
+            assert_eq!(
+                ev.get("method").and_then(Value::as_str),
+                Some("notifications/progress")
+            );
+            let p = ev.get("params").unwrap();
+            assert_eq!(p.get("progressToken").unwrap().as_str(), Some("tok-1"));
+            let n = p.get("progress").unwrap().as_u64().unwrap();
+            assert!(n >= last, "progress values must only go up");
+            last = n;
+        }
+
+        let without = json::parse(
+            r#"{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"agentdisk_check","arguments":{}}}"#,
+        )
+        .unwrap();
+        let mut events = Vec::new();
+        let reply = handle_events(&without, &mut events).unwrap();
+        assert!(reply.get("result").is_some());
+        assert!(events.is_empty());
     }
 
     #[test]
