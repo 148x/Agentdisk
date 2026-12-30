@@ -55,5 +55,6 @@ agentdisk recognizes a folder only when at least one of its marker files is next
 | `.cache` | Gatsby | `gatsby-config.js`, `gatsby-config.ts`, `gatsby-config.mjs` | — | `gatsby build` |
 | `Carthage` | Carthage | `Cartfile` | — | `carthage bootstrap` |
 | `.terraform` | Terraform | `*.tf` | — | `terraform init` |
+| `vendor` | PHP (Composer) | `composer.json` | — | `composer install` |
 
 Finding a recognized folder does not by itself make it eligible for a plan. By default, a build folder must also be git-ignored, contain no tracked files, and have been idle for at least `build_days` (14 days). Godot, Unity, and Unreal folders are kept while their editor is running; files that cannot free space because they are shared through hardlinks are not planned.

@@ -397,6 +397,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "terraform init",
     },
+    EcoRule {
+        dir: "vendor",
+        ecosystem: "php",
+        markers: &["composer.json"],
+        editor: None,
+        rebuild: "composer install",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -677,6 +684,26 @@ mod tests {
         assert_eq!(rule.ecosystem, "terraform");
         assert_eq!(rule.rebuild, "terraform init");
         let unmarked = root.join("notes/.terraform");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_composer_vendor_dir_with_marker_only() {
+        let root = temp_dir("eco_composer-vendor");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("vendor/cache")).unwrap();
+        fs::write(project.join("composer.json"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("vendor"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "php");
+        assert_eq!(rule.rebuild, "composer install");
+        let go_vendor = root.join("go/vendor");
+        fs::create_dir_all(&go_vendor).unwrap();
+        fs::write(root.join("go/go.mod"), "module example\n").unwrap();
+        assert!(rule_for(&crate::paths::canon(&go_vendor)).is_none());
+        let unmarked = root.join("notes/vendor");
         fs::create_dir_all(&unmarked).unwrap();
         assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
         fs::remove_dir_all(&root).unwrap();
