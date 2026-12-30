@@ -205,6 +205,17 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Coursier cache",
+            env("COURSIER_CACHE")
+                .unwrap_or_else(|| cache_dir("Coursier/cache/v1", "Coursier/v1", "coursier/v1")),
+            "delete the folder; Coursier downloads artifacts again",
+        ),
+        cache(
+            "Ivy cache",
+            h.join(".ivy2/cache"),
+            "delete the folder; Ivy downloads dependencies again",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
