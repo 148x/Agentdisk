@@ -88,4 +88,4 @@ With `--free` (MCP: `free_gb`) there is a `goal` too: the `bytes` asked for, `at
 [{"schema_version":1,"id":"example","name":"Example tool","vendor":"Example project","verified":null,"paths":[{"id":"logs","template":"{home}/.example/logs","class":"regenerable","documented":true,"found":false}]}]
 ```
 
-To preserve existing array readers, each adapter record carries its version. `id` identifies the adapter, `name` is its display name, `vendor` identifies its publisher, and `verified` is optional verification metadata. Each entry in `paths` gives the path ID, expansion template, data class, whether the path is documented and whether it was found locally.
+To preserve existing array readers, each adapter record carries its version. `id` identifies the adapter, `name` is its display name, `vendor` identifies its publisher, and `verified` is optional verification metadata. Each entry in `paths` gives the path ID, expansion template, data class, whether the path is documented and whether it was found locally. With `--found`, the array lists only adapters with at least one path found locally; when none are found it prints `[]`.

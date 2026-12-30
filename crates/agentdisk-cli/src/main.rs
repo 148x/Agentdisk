@@ -819,9 +819,9 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
 }
 
 fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
-    let a = parse(rest, &["adapters"], &["json"])?;
+    let a = parse(rest, &["adapters"], &["json", "found"])?;
     if a.has("help") {
-        outln!("agentdisk adapters [--adapters <dir>]... [--json]\n\nList known agents and their data locations.")?;
+        outln!("agentdisk adapters [--adapters <dir>]... [--found] [--json]\n\nList known agents and their data locations.\n--found shows only the agents with at least one folder on this computer.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
@@ -831,6 +831,26 @@ fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
     let (list, warnings) = scan::load_adapters(&dirs);
     for w in warnings {
         eprintln!("warning: {w}");
+    }
+    let only_found = a.has("found");
+    let list: Vec<adapters::Adapter> = if only_found {
+        list.into_iter()
+            .filter(|ad| {
+                ad.paths.iter().any(|p| {
+                    p.applies_here() && !agentdisk_core::paths::expand(&p.template).is_empty()
+                })
+            })
+            .collect()
+    } else {
+        list
+    };
+    if only_found && list.is_empty() {
+        if a.has("json") {
+            outln!("[]")?;
+        } else {
+            outln!("No known agents or tools were found on this computer.")?;
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     if a.has("json") {
         use agentdisk_core::json::Value;
