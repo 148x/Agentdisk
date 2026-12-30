@@ -359,6 +359,40 @@ const SKIP: &[&str] = &[
     ".agentdisk-quarantine",
 ];
 
+/// Folders that scans must not enter. `skip` entries cover themselves and
+/// everything inside them, matched by canonical path.
+#[derive(Debug, Default, Clone)]
+pub struct SkipList {
+    entries: Vec<(String, PathBuf)>,
+}
+
+impl SkipList {
+    pub fn new(paths: &[PathBuf]) -> Self {
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+        for p in paths {
+            let path = crate::paths::canon(p);
+            let k = crate::scan::key(&path);
+            if seen.insert(k.clone()) {
+                entries.push((k, path));
+            }
+        }
+        SkipList { entries }
+    }
+
+    /// The configured folder that skips `p`, or `None`.
+    pub fn matched(&self, p: &Path) -> Option<&Path> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let k = crate::scan::key(p);
+        self.entries
+            .iter()
+            .find(|(sk, _)| k == *sk || k.starts_with(&format!("{sk}/")))
+            .map(|(_, path)| path.as_path())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct EcoDir {
     pub path: PathBuf,
@@ -373,6 +407,8 @@ pub struct ProjectScan {
     /// Folders with a `.git` file (linked worktrees).
     pub linked: Vec<PathBuf>,
     pub eco: Vec<EcoDir>,
+    /// Configured skip folders that were passed by.
+    pub skipped: Vec<PathBuf>,
 }
 
 fn marker_present(dir: &Path, names: &HashSet<String>, marker: &str) -> bool {
@@ -402,10 +438,23 @@ pub fn rule_for(dir: &Path) -> Option<&'static EcoRule> {
 
 /// Walk `roots` up to `max_depth` levels deep.
 pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
+    walk_with_skip(roots, max_depth, &SkipList::default())
+}
+
+/// Walk `roots` like [`walk`], but never enter folders matched by `skip`.
+pub fn walk_with_skip(roots: &[PathBuf], max_depth: usize, skip: &SkipList) -> ProjectScan {
     let mut scan = ProjectScan::default();
     let mut seen: HashSet<PathBuf> = HashSet::new();
-    let mut stack: Vec<(PathBuf, usize)> =
-        roots.iter().map(|r| (crate::paths::canon(r), 0)).collect();
+    let mut passed_by: HashSet<PathBuf> = HashSet::new();
+    let mut stack: Vec<(PathBuf, usize)> = Vec::new();
+    for r in roots {
+        let root = crate::paths::canon(r);
+        if let Some(entry) = skip.matched(&root) {
+            passed_by.insert(entry.to_path_buf());
+            continue;
+        }
+        stack.push((root, 0));
+    }
 
     while let Some((dir, depth)) = stack.pop() {
         if !seen.insert(dir.clone()) {
@@ -434,6 +483,10 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
         subdirs.sort();
         for name in subdirs {
             let child = dir.join(&name);
+            if let Some(entry) = skip.matched(&child) {
+                passed_by.insert(entry.to_path_buf());
+                continue;
+            }
             if let Some(rule) = RULES.iter().find(|r| {
                 r.dir == name && r.markers.iter().any(|m| marker_present(&dir, &names, m))
             }) {
@@ -464,6 +517,8 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
     scan.repos.sort();
     scan.linked.sort();
     scan.eco.sort_by(|a, b| a.path.cmp(&b.path));
+    scan.skipped = passed_by.into_iter().collect();
+    scan.skipped.sort();
     scan
 }
 

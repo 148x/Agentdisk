@@ -51,6 +51,7 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", display(path)))?;
     let cfg = config::load();
     let kept = cfg.keep_paths();
+    let skips = projects::SkipList::new(&cfg.skip_paths());
     if meta.file_type().is_symlink() {
         return Ok(Explanation {
             path: path.to_path_buf(),
@@ -289,6 +290,19 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
             "{} hardlinked file(s) are shared with other folders; deleting frees only {}.",
             totals.hardlinked_files,
             human(totals.reclaimable_bytes)
+        ));
+    }
+    if let Some(entry) = skips.matched(&p) {
+        facts.insert(
+            0,
+            format!(
+                "Skipped by the skip list in config.toml ({}).",
+                display(entry)
+            ),
+        );
+        verdict = Verdict::Keep(format!(
+            "listed under skip in config.toml ({})",
+            display(entry)
         ));
     }
     if let Err(reason) = kept.check(&p) {

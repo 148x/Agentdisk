@@ -227,6 +227,7 @@ pub fn call(name: &str, args: &Value) -> Result<String, String> {
             projects: projects_arg(args, &cfg)?,
             adapter_dirs: cfg.adapters.clone(),
             max_depth: cfg.max_depth,
+            skip: cfg.skip_paths(),
             ..ScanOptions::default()
         })
     };

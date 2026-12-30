@@ -190,6 +190,7 @@ fn scan_options(a: &Args, cfg: &config::Config) -> Result<ScanOptions, String> {
             .unwrap_or_else(size::default_threads),
         max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
         agents: !a.has("no-agents"),
+        skip: cfg.skip_paths(),
     })
 }
 
@@ -228,7 +229,7 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     valued.extend(["compare", "top", "min-mb"]);
     let a = parse(rest, &valued, &["json", "no-agents", "full-paths"])?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.")?;
+        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\nFolders under skip in config.toml are not entered or measured.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -944,6 +945,7 @@ fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
         cfg.projects.iter().map(|p| display(p)).collect::<Vec<_>>()
     )?;
     outln!("keep: {:?}", cfg.keep)?;
+    outln!("skip: {:?}", cfg.skip)?;
     outln!(
         "worktree_days = {}, build_days = {}, max_depth = {}",
         cfg.worktree_days,

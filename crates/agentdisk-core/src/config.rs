@@ -8,6 +8,7 @@
 //! min_free_gb = 20
 //! max_worktrees = 20
 //! adapters = ["C:/Users/me/agentdisk-adapters"]
+//! skip = ["{home}/Archive"]
 //! ```
 
 use crate::adapters::{parse_toml, TVal};
@@ -19,6 +20,7 @@ use std::{fs, io};
 pub struct Config {
     pub projects: Vec<PathBuf>,
     pub keep: Vec<String>,
+    pub skip: Vec<String>,
     pub worktree_days: u64,
     pub build_days: u64,
     pub max_depth: usize,
@@ -35,6 +37,7 @@ impl Default for Config {
         Config {
             projects: Vec::new(),
             keep: Vec::new(),
+            skip: Vec::new(),
             worktree_days: 7,
             build_days: 14,
             max_depth: 6,
@@ -120,6 +123,20 @@ fn path_names(path: &Path) -> io::Result<PathNames> {
 }
 
 impl Config {
+    /// Expand `skip` templates to existing folders. Missing matches are ignored.
+    pub fn skip_paths(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for template in &self.skip {
+            if template.trim().is_empty() {
+                continue;
+            }
+            for path in paths::expand_keep(template).unwrap_or_default() {
+                out.push(path);
+            }
+        }
+        out
+    }
+
     pub(crate) fn keep_paths(&self) -> KeepPaths {
         if let Some(error) = &self.keep_error {
             return KeepPaths(Err(error.clone()));
@@ -213,7 +230,7 @@ fn parse_config(text: &str) -> Config {
             for (k, v) in &doc.top {
                 let warning_count = c.warnings.len();
                 match k.as_str() {
-                    "projects" | "adapters" | "keep" => {
+                    "projects" | "adapters" | "keep" | "skip" => {
                         let folders: Option<Vec<&str>> = match v {
                             TVal::Str(folder) => Some(vec![folder.as_str()]),
                             TVal::Arr(values) => {
@@ -234,6 +251,7 @@ fn parse_config(text: &str) -> Config {
                         };
                         match folders {
                             Some(folders) if k == "keep" => c.keep = folders.into_iter().map(str::to_string).collect(),
+                            Some(folders) if k == "skip" => c.skip = folders.into_iter().map(str::to_string).collect(),
                             Some(folders) if k == "projects" => c.projects = folders.into_iter().map(PathBuf::from).collect(),
                             Some(folders) => c.adapters = folders.into_iter().map(PathBuf::from).collect(),
                             None => c.warnings.push(format!("config.toml: {k} must be a list of folders, like [\"path/to/folder\"]")),
@@ -300,6 +318,8 @@ pub const EXAMPLE: &str = r#"# agentdisk config
 projects = []
 # Folders to keep during cleanup. Templates such as "{home}/Projects/*/Library" are supported.
 keep = []
+# Folders scans pass by without entering or measuring.
+skip = []
 # Days without changes before something may be planned for cleanup.
 worktree_days = 7
 build_days = 14
@@ -495,5 +515,31 @@ max_worktrees = 2
         assert_eq!(cfg.warnings.len(), 1);
         assert!(cfg.warnings[0].starts_with("config.toml: line 1: "));
         assert_eq!(cfg.max_depth, 6);
+    }
+    #[test]
+    fn skip_accepts_folder_lists_and_warns_on_wrong_values() {
+        let cfg = parse_config("skip = [\"/tmp/one\", \"/tmp/two\"]\n");
+        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+        assert_eq!(cfg.skip, vec!["/tmp/one", "/tmp/two"]);
+        let cfg = parse_config("skip = \"/tmp/one\"\n");
+        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+        assert_eq!(cfg.skip, vec!["/tmp/one"]);
+        for value in ["1", "true"] {
+            let cfg = parse_config(&format!("skip = {value}"));
+            assert_eq!(cfg.warnings.len(), 1, "skip = {value}: {:?}", cfg.warnings);
+            assert!(
+                cfg.warnings[0].starts_with("config.toml: skip must be a list of folders"),
+                "{:?}",
+                cfg.warnings
+            );
+            assert!(cfg.skip.is_empty());
+        }
+        let cfg = parse_config("skip = [\"/tmp/one\", 2]\n");
+        assert_eq!(cfg.skip, vec!["/tmp/one"]);
+        assert!(
+            cfg.warnings[0].contains("ignored 1 entry that is not text"),
+            "{:?}",
+            cfg.warnings
+        );
     }
 }
