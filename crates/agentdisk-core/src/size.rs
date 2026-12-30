@@ -81,6 +81,8 @@ struct Ctx<'a> {
     links: Mutex<HashMap<FileId, LinkEntry>>,
     cluster: u64,
     progress: Option<&'a (dyn Fn(u64, u64) + Sync)>,
+    /// Allocated bytes that `progress` was already told about.
+    reported: AtomicU64,
 }
 
 struct Queue {
@@ -145,8 +147,8 @@ pub fn measure(root: &Path, threads: usize) -> io::Result<Totals> {
     measure_with_progress(root, threads, None)
 }
 
-/// Like `measure`, and calls `progress(dirs, allocated_bytes)` after each folder
-/// when a callback is given. The core never writes to the terminal itself.
+/// Like `measure`, and calls `progress(new_folders, new_allocated_bytes)` after each
+/// folder, so a caller can add up several measurements. Never writes to the terminal.
 pub fn measure_with_progress(
     root: &Path,
     threads: usize,
@@ -158,6 +160,7 @@ pub fn measure_with_progress(
         links: Mutex::new(HashMap::new()),
         cluster: sys::cluster_size(root),
         progress,
+        reported: AtomicU64::new(0),
     };
 
     if meta.file_type().is_symlink() {
@@ -243,10 +246,10 @@ fn read_dir(dir: &Path, queue: &Queue, ctx: &Ctx<'_>) {
         }
     }
     if let Some(progress) = ctx.progress {
-        progress(
-            c.dirs.load(Ordering::Relaxed),
-            c.allocated.load(Ordering::Relaxed),
-        );
+        // `fetch_max` gives every byte to one call, also with several threads.
+        let total = c.allocated.load(Ordering::Relaxed);
+        let told = ctx.reported.fetch_max(total, Ordering::Relaxed);
+        progress(1, total.saturating_sub(told));
     }
 }
 
@@ -385,14 +388,14 @@ mod tests {
     #[test]
     fn progress_callback_gets_counts_and_keeps_the_result() {
         let root = tree("progress");
-        let seen = AtomicU64::new(0);
-        let callback = |dirs: u64, bytes: u64| {
-            assert!(dirs > 0);
-            assert!(bytes > 0);
-            seen.fetch_add(1, Ordering::Relaxed);
+        let (dirs, bytes) = (AtomicU64::new(0), AtomicU64::new(0));
+        let callback = |d: u64, b: u64| {
+            dirs.fetch_add(d, Ordering::Relaxed);
+            bytes.fetch_add(b, Ordering::Relaxed);
         };
         let with = measure_with_progress(&root, 4, Some(&callback)).unwrap();
-        assert!(seen.load(Ordering::Relaxed) >= 1);
+        assert_eq!(dirs.into_inner(), with.dirs);
+        assert!(bytes.into_inner() > 0);
         assert_eq!(with, measure(&root, 4).unwrap());
         fs::remove_dir_all(&root).unwrap();
     }

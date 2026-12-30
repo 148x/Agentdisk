@@ -16,6 +16,8 @@ use crate::scan::{self, ScanOptions, View};
 use crate::size::{self, human};
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -596,10 +598,14 @@ fn plain(text: String) -> Result<ToolOutput, String> {
 
 /// Run one tool and return its text content. `Err` = tool error shown to the model.
 pub fn call(name: &str, args: &Value) -> Result<String, String> {
-    invoke(name, args).map(|out| out.text)
+    invoke(name, args, None).map(|out| out.text)
 }
 
-fn invoke(name: &str, args: &Value) -> Result<ToolOutput, String> {
+fn invoke(
+    name: &str,
+    args: &Value,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Result<ToolOutput, String> {
     let cfg = config::load();
     let scan_opts = |args: &Value| -> Result<ScanOptions, String> {
         let adapter_dirs = cfg.adapters.clone();
@@ -628,7 +634,7 @@ fn invoke(name: &str, args: &Value) -> Result<ToolOutput, String> {
                     .saturating_mul(1024 * 1024),
                 full_paths: true,
             };
-            let r = scan::run(&scan_opts(args)?);
+            let r = scan::run_with_progress(&scan_opts(args)?, progress);
             plain(if json {
                 scan::to_json_view(&r, &view).pretty()
             } else {
@@ -637,15 +643,18 @@ fn invoke(name: &str, args: &Value) -> Result<ToolOutput, String> {
         }
         "agentdisk_fit" => {
             let json = json_requested(args)?;
-            let f = fit::run(&FitOptions {
-                repo: path_arg(args, "path")?.unwrap_or_else(|| PathBuf::from(".")),
-                copies: number_arg(args, "worktrees")?.unwrap_or(1),
-                extra_bytes: gb_bytes_arg(args, "need_gb")?.unwrap_or(0),
-                at: path_arg(args, "at")?,
-                keep_free_bytes: cfg.min_free_gb.saturating_mul(GIB),
-                max_depth: cfg.max_depth,
-                threads: size::default_threads(),
-            })?;
+            let f = fit::run_with_progress(
+                &FitOptions {
+                    repo: path_arg(args, "path")?.unwrap_or_else(|| PathBuf::from(".")),
+                    copies: number_arg(args, "worktrees")?.unwrap_or(1),
+                    extra_bytes: gb_bytes_arg(args, "need_gb")?.unwrap_or(0),
+                    at: path_arg(args, "at")?,
+                    keep_free_bytes: cfg.min_free_gb.saturating_mul(GIB),
+                    max_depth: cfg.max_depth,
+                    threads: size::default_threads(),
+                },
+                progress,
+            )?;
             let value = fit::to_json(&f);
             let text = if json {
                 value.pretty()
@@ -662,8 +671,12 @@ fn invoke(name: &str, args: &Value) -> Result<ToolOutput, String> {
                 .get("path")
                 .and_then(Value::as_str)
                 .ok_or("missing 'path'")?;
-            let t = size::measure(std::path::Path::new(p), size::default_threads())
-                .map_err(|e| format!("{p}: {e}"))?;
+            let t = size::measure_with_progress(
+                std::path::Path::new(p),
+                size::default_threads(),
+                progress,
+            )
+            .map_err(|e| format!("{p}: {e}"))?;
             if json_requested(args)? {
                 return plain(size::to_json(p, &t).to_string());
             }
@@ -691,7 +704,7 @@ fn invoke(name: &str, args: &Value) -> Result<ToolOutput, String> {
         }
         "agentdisk_advise" => {
             let json = json_requested(args)?;
-            let r = scan::run(&scan_opts(args)?);
+            let r = scan::run_with_progress(&scan_opts(args)?, progress);
             let advice = advise::advise(&r);
             plain(if json {
                 advise::to_json(&advice).pretty()
@@ -708,7 +721,7 @@ fn invoke(name: &str, args: &Value) -> Result<ToolOutput, String> {
                 build_days: days_arg(args, "build_days", cfg.build_days)?,
                 ..PlanOptions::default()
             };
-            let (plan, _) = cleanup::plan_now(&opts);
+            let (plan, _) = cleanup::plan_now_with_progress(&opts, progress);
             let path = cleanup::save(&plan).map_err(|e| format!("could not save plan: {e}"))?;
             if json {
                 return plain(cleanup::plan_to_json(&plan).pretty());
@@ -780,13 +793,73 @@ fn negotiated_version(params: &Value) -> &'static str {
     }
 }
 
+fn progress_event(token: &Value, progress: u64, message: String) -> Value {
+    Value::obj(vec![
+        ("jsonrpc", "2.0".into()),
+        ("method", "notifications/progress".into()),
+        (
+            "params",
+            Value::obj(vec![
+                ("progressToken", token.clone()),
+                ("progress", progress.into()),
+                ("message", message.into()),
+            ]),
+        ),
+    ])
+}
+
+/// Turns the measuring counts of a running tool into progress notifications,
+/// at most a few per second, with a value that only goes up.
+struct ProgressReporter<'a> {
+    token: Value,
+    send: &'a (dyn Fn(Value) + Sync),
+    state: Mutex<(u64, u64, Instant)>,
+}
+
+impl<'a> ProgressReporter<'a> {
+    fn start(token: Value, name: &str, send: &'a (dyn Fn(Value) + Sync)) -> Self {
+        send(progress_event(&token, 0, format!("running {name}")));
+        Self {
+            token,
+            send,
+            state: Mutex::new((0, 0, Instant::now())),
+        }
+    }
+
+    fn measured(&self, dirs: u64, bytes: u64) {
+        let mut state = self.state.lock().unwrap();
+        state.0 += dirs;
+        state.1 += bytes;
+        if state.2.elapsed() >= Duration::from_millis(300) {
+            state.2 = Instant::now();
+            let message = format!("Measured {} folders, {} so far", state.0, human(state.1));
+            (self.send)(progress_event(&self.token, state.0, message));
+        }
+    }
+
+    fn finish(&self, name: &str) {
+        let dirs = self.state.lock().unwrap().0;
+        (self.send)(progress_event(
+            &self.token,
+            dirs + 1,
+            format!("finished {name}"),
+        ));
+    }
+}
+
 /// Handle one message using the latest protocol version. `None` for notifications.
 pub fn handle(msg: &Value) -> Option<Value> {
-    handle_for_protocol(msg, PROTOCOLS[0])
+    handle_for_protocol(msg, PROTOCOLS[0], &|_| {})
 }
 
 /// Handle one message for a client speaking `protocol`. `None` for notifications.
-pub fn handle_for_protocol(msg: &Value, protocol: &str) -> Option<Value> {
+/// `send` gets progress notifications while the tool runs, only when the client
+/// asked for them with a `progressToken`.
+pub fn handle_for_protocol(
+    msg: &Value,
+    protocol: &str,
+    send: &(dyn Fn(Value) + Sync),
+) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(Value::obj(vec![]));
@@ -866,7 +939,25 @@ pub fn handle_for_protocol(msg: &Value, protocol: &str) -> Option<Value> {
             {
                 return Some(error(&id, -32602, &format!("unknown tool '{name}'")));
             }
-            let (text, is_error, structured) = match invoke(name, &args) {
+            let reporter = params
+                .get("_meta")
+                .and_then(|m| m.get("progressToken"))
+                .filter(|t| matches!(t, Value::Str(_) | Value::Num(_)))
+                .map(|t| ProgressReporter::start(t.clone(), name, send));
+            let show = |dirs: u64, bytes: u64| {
+                if let Some(r) = &reporter {
+                    r.measured(dirs, bytes);
+                }
+            };
+            let progress: Option<&(dyn Fn(u64, u64) + Sync)> = match &reporter {
+                Some(_) => Some(&show),
+                None => None,
+            };
+            let outcome = invoke(name, &args, progress);
+            if let Some(r) = &reporter {
+                r.finish(name);
+            }
+            let (text, is_error, structured) = match outcome {
                 Ok(out) => (out.text, false, out.structured),
                 Err(e) => (e, true, None),
             };
@@ -903,8 +994,8 @@ impl Server {
         }
     }
 
-    pub fn handle(&mut self, msg: &Value) -> Option<Value> {
-        let reply = handle_for_protocol(msg, &self.protocol);
+    pub fn handle(&mut self, msg: &Value, send: &(dyn Fn(Value) + Sync)) -> Option<Value> {
+        let reply = handle_for_protocol(msg, &self.protocol, send);
         if msg.get("method").and_then(Value::as_str) == Some("initialize") {
             if let Some(version) = reply
                 .as_ref()
@@ -928,7 +1019,12 @@ impl Default for Server {
 /// Serve on stdin/stdout until stdin closes. Logs go to stderr only.
 pub fn serve() -> io::Result<()> {
     let stdin = io::stdin();
-    let mut stdout = io::stdout().lock();
+    // Each notification goes out at once, so a client sees progress while the
+    // tool still runs. A closed pipe shows up when the answer is written.
+    let send = |event: Value| {
+        let mut out = io::stdout().lock();
+        let _ = writeln!(out, "{event}").and_then(|()| out.flush());
+    };
     let mut server = Server::new();
     for line in stdin.lock().lines() {
         let line = line?;
@@ -937,15 +1033,19 @@ pub fn serve() -> io::Result<()> {
         }
         let reply = match json::parse(&line) {
             Ok(Value::Arr(batch)) => {
-                let replies: Vec<Value> = batch.iter().filter_map(|m| server.handle(m)).collect();
+                let replies: Vec<Value> = batch
+                    .iter()
+                    .filter_map(|m| server.handle(m, &send))
+                    .collect();
                 (!replies.is_empty()).then_some(Value::Arr(replies))
             }
-            Ok(msg) => server.handle(&msg),
+            Ok(msg) => server.handle(&msg, &send),
             Err(e) => Some(error(&Value::Null, -32700, &format!("parse error: {e}"))),
         };
         if let Some(r) = reply {
-            writeln!(stdout, "{r}")?;
-            stdout.flush()?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "{r}")?;
+            out.flush()?;
         }
     }
     Ok(())
@@ -1160,6 +1260,45 @@ mod tests {
     }
 
     #[test]
+    fn progress_only_when_asked_and_before_the_answer() {
+        let with = json::parse(
+            r#"{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"agentdisk_check","arguments":{},"_meta":{"progressToken":"tok-1"}}}"#,
+        )
+        .unwrap();
+        let events = Mutex::new(Vec::new());
+        let collect = |ev: Value| events.lock().unwrap().push(ev);
+        let reply = handle_for_protocol(&with, PROTOCOLS[0], &collect).unwrap();
+        let events = events.into_inner().unwrap();
+        assert!(reply.get("result").is_some());
+        assert!(!events.is_empty());
+        let mut last = None;
+        for ev in &events {
+            assert_eq!(
+                ev.get("method").and_then(Value::as_str),
+                Some("notifications/progress")
+            );
+            let p = ev.get("params").unwrap();
+            assert_eq!(p.get("progressToken").unwrap().as_str(), Some("tok-1"));
+            let n = p.get("progress").unwrap().as_u64().unwrap();
+            assert!(
+                last.is_none_or(|l| n > l),
+                "progress values must only go up"
+            );
+            last = Some(n);
+        }
+
+        let without = json::parse(
+            r#"{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"agentdisk_check","arguments":{}}}"#,
+        )
+        .unwrap();
+        let events = Mutex::new(Vec::new());
+        let collect = |ev: Value| events.lock().unwrap().push(ev);
+        let reply = handle_for_protocol(&without, PROTOCOLS[0], &collect).unwrap();
+        assert!(reply.get("result").is_some());
+        assert!(events.into_inner().unwrap().is_empty());
+    }
+
+    #[test]
     fn unknown_tool_and_method() {
         let m = json::parse(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"agentdisk_apply"}}"#,
@@ -1314,7 +1453,7 @@ mod tests {
             ("agentdisk_check", Value::obj(vec![])),
         ] {
             let schema = schema_for_tool(name);
-            let out = invoke(name, &args).unwrap();
+            let out = invoke(name, &args, None).unwrap();
             let structured = out.structured.expect("tool returns structured content");
             schema_accepts(&schema, &structured).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(!out.text.is_empty(), "{name}: missing text fallback");
@@ -1342,9 +1481,9 @@ mod tests {
 
         let mut new_server = Server::new();
         let init = json::parse(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#).unwrap();
-        new_server.handle(&init).unwrap();
+        new_server.handle(&init, &|_| {}).unwrap();
         let list = json::parse(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
-        let tools = new_server.handle(&list).unwrap();
+        let tools = new_server.handle(&list, &|_| {}).unwrap();
         let fit_tool = tools
             .get("result")
             .unwrap()
@@ -1356,7 +1495,7 @@ mod tests {
             .find(|t| t.get("name").and_then(Value::as_str) == Some("agentdisk_fit"))
             .unwrap();
         let schema = fit_tool.get("outputSchema").unwrap();
-        let result = new_server.handle(&call_msg).unwrap();
+        let result = new_server.handle(&call_msg, &|_| {}).unwrap();
         let result = result.get("result").unwrap();
         assert!(result.get("content").is_some(), "text fallback missing");
         let structured = result.get("structuredContent").unwrap();
@@ -1364,7 +1503,7 @@ mod tests {
 
         let mut old_server = Server::new();
         let init = json::parse(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#).unwrap();
-        let init_reply = old_server.handle(&init).unwrap();
+        let init_reply = old_server.handle(&init, &|_| {}).unwrap();
         assert_eq!(
             init_reply
                 .get("result")
@@ -1374,7 +1513,7 @@ mod tests {
                 .as_str(),
             Some("2024-11-05")
         );
-        let tools = old_server.handle(&list).unwrap();
+        let tools = old_server.handle(&list, &|_| {}).unwrap();
         for tool in tools
             .get("result")
             .unwrap()
@@ -1388,7 +1527,7 @@ mod tests {
                 "old protocol saw outputSchema"
             );
         }
-        let result = old_server.handle(&call_msg).unwrap();
+        let result = old_server.handle(&call_msg, &|_| {}).unwrap();
         let result = result.get("result").unwrap();
         assert!(result.get("structuredContent").is_none());
         assert!(result.get("content").is_some());

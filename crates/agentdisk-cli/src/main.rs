@@ -12,6 +12,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 enum CliError {
@@ -293,44 +295,52 @@ fn full_paths(args: &Args) -> bool {
 }
 
 /// One changing progress line on stderr, only when stderr is a terminal.
+/// It disappears when the value is dropped, also when a command fails.
 struct Progress {
     active: bool,
-    last: std::sync::Mutex<Option<std::time::Instant>>,
+    /// Folders and bytes so far, and when the line was last drawn.
+    state: Mutex<(u64, u64, Option<Instant>)>,
 }
 
 impl Progress {
-    fn new(active: bool) -> Self {
+    fn for_args(a: &Args) -> Self {
         Self {
-            active,
-            last: std::sync::Mutex::new(None),
+            active: io::stderr().is_terminal() && !a.has("json"),
+            state: Mutex::new((0, 0, None)),
         }
     }
+
     fn report(&self, dirs: u64, bytes: u64) {
-        if !self.active {
-            return;
-        }
-        let now = std::time::Instant::now();
-        let mut last = self.last.lock().unwrap();
-        if last.map_or(true, |t| now.duration_since(t).as_millis() >= 80) {
-            *last = Some(now);
-            eprint!("\rMeasuring {dirs} folders, {} so far", human(bytes));
+        let mut s = self.state.lock().unwrap();
+        s.0 += dirs;
+        s.1 += bytes;
+        if s.2
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(100))
+        {
+            s.2 = Some(Instant::now());
+            let line = format!("Measuring {} folders, {} so far", s.0, human(s.1));
+            eprint!("\r{line:<PROGRESS_WIDTH$}");
             let _ = io::stderr().flush();
         }
     }
+
     fn callback<'a>(
         &self,
         show: &'a (dyn Fn(u64, u64) + Sync),
     ) -> Option<&'a (dyn Fn(u64, u64) + Sync)> {
         self.active.then_some(show)
     }
-    fn clear(&self) {
-        if self.active {
-            eprint!("\r\x1b[2K");
+}
+
+/// Spaces instead of an escape code, so old Windows consoles clear the line too.
+const PROGRESS_WIDTH: usize = 60;
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        if self.state.lock().is_ok_and(|s| s.2.is_some()) {
+            eprint!("\r{:PROGRESS_WIDTH$}\r", "");
             let _ = io::stderr().flush();
         }
-    }
-    fn for_args(a: &Args) -> Self {
-        Self::new(io::stderr().is_terminal() && !a.has("json"))
     }
 }
 
@@ -368,7 +378,7 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let progress = Progress::for_args(&a);
     let show = |d: u64, b: u64| progress.report(d, b);
     let r = scan::run_with_progress(&opts, progress.callback(&show));
-    progress.clear();
+    drop(progress);
     if let Some(previous) = previous {
         // Compare everything, also what --top does not show.
         let changes = compare::compare(&previous, &scan::to_json(&r))?;
@@ -514,7 +524,7 @@ fn cmd_advise(rest: &[String]) -> Result<ExitCode, CliError> {
     let progress = Progress::for_args(&a);
     let show = |d: u64, b: u64| progress.report(d, b);
     let r = scan::run_with_progress(&scan_options(&a, &cfg)?, progress.callback(&show));
-    progress.clear();
+    drop(progress);
     let list = advise::advise(&r);
     if a.has("json") {
         outln!("{}", advise::to_json(&list).pretty())?;
@@ -562,7 +572,7 @@ fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
     let progress = Progress::for_args(&a);
     let show = |d: u64, b: u64| progress.report(d, b);
     let (plan, _) = cleanup::plan_now_with_progress(&opts, progress.callback(&show));
-    progress.clear();
+    drop(progress);
     let path = cleanup::save(&plan).map_err(|e| format!("could not save plan: {e}"))?;
     if a.has("json") {
         outln!("{}", cleanup::plan_to_json(&plan).pretty())?;
@@ -920,7 +930,7 @@ fn cmd_fit(rest: &[String]) -> Result<ExitCode, CliError> {
         },
         progress.callback(&show),
     )?;
-    progress.clear();
+    drop(progress);
     if a.has("json") {
         outln!("{}", fit::to_json(&f).pretty())?;
     } else {
