@@ -2421,6 +2421,86 @@ fn adapters_and_check() {
     fs::remove_dir_all(&h).unwrap();
 }
 
+#[test]
+fn adapters_test_reports_valid_hints_and_errors() {
+    let h = tmp("adapter-test");
+    fs::create_dir_all(h.join(".my-agent/sessions")).unwrap();
+    fs::write(h.join(".my-agent/sessions/log"), vec![b'x'; 4096]).unwrap();
+
+    let good = h.join("good.toml");
+    fs::write(
+        &good,
+        r#"id = "my-agent"
+name = "My Agent"
+vendor = "Example Inc."
+verified = "2026-12 on Linux"
+
+[[path]]
+id = "sessions"
+path = "{home}/.my-agent/sessions"
+class = "user-data"
+documented = true
+"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["adapters", "--test", good.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("valid") && out.contains("My Agent"), "{out}");
+    assert!(out.contains("sessions") && out.contains("KiB"), "{out}");
+    assert!(out.contains(".my-agent"), "{out}");
+    assert!(!out.contains("Hints"), "{out}");
+
+    let hinted = h.join("hinted.toml");
+    fs::write(
+        &hinted,
+        r#"id = "hint-agent"
+name = "Hint Agent"
+
+[[path]]
+id = "sessions"
+path = "{home}/.my-agent/sessions"
+class = "regenerable"
+"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["adapters", "--test", hinted.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("valid"), "{out}");
+    assert!(out.contains("No `verified` line"), "{out}");
+    assert!(out.contains("has no `documented` line"), "{out}");
+    assert!(out.contains("marked regenerable"), "{out}");
+
+    let broken = h.join("broken.toml");
+    fs::write(
+        &broken,
+        r#"id = "broken"
+name = "Broken"
+
+[[path]]
+id = "sessions"
+path = "{home}/.my-agent/sessions"
+kind = "weird"
+class = "user-data"
+"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["adapters", "--test", broken.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("line 7"), "{err}");
+    assert!(err.contains("unknown kind 'weird'"), "{err}");
+
+    let (code, out, err) = run(&h, &["adapters", "--test", "does-not-exist.toml"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("does-not-exist.toml"), "{err}");
+
+    let (code, out, err) = run(&h, &["adapters", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--test <file>"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
 fn configured_check_home(tag: &str) -> PathBuf {
     let h = tmp(tag);
     let adapters = h.join("extra-adapters");

@@ -144,7 +144,7 @@ steps, a complete job example and how to gate a job with `agentdisk fit --need 2
 | `advise [-p dir]` | Shared stores (pnpm, uv), duplicates, caches, Docker/WSL disks, agent settings | No |
 | `fit [repo] [--worktrees N] [--need GB] [--at dir]` | Will new worktrees, a big install or a build still fit? Exit code 0 yes, 1 no | No |
 | `check [--path dir] [--strict]` | Fast warning when space is low, on the home drive and the drive you work on, or when worktrees pile up (for hooks). `--strict` exits 1 on a warning | No |
-| `adapters` | Which agents and tools are known, and found here | No |
+| `adapters [--found] [--test file]` | Which agents and tools are known, and found here. `--found` lists only those with folders here. `--test` checks one adapter file and shows where its paths lead | No |
 | `plan [-p dir] [--free GB] [--full-paths]` | Saves a cleanup plan; with `--free` just enough for that much space | Writes a plan file |
 | `plans` | Saved plans, newest first, with size and whether they were applied | No |
 | `plans --prune [--older-than DAYS] [--dry-run]` | Removes saved plan files nobody needs: empty, restored and purged plans, and never-applied plans older than 30 days (or DAYS). Never an applied plan. `--dry-run` only lists them | Deletes plan files |
@@ -261,7 +261,6 @@ come from user reports and are reported only.
 - Copy-on-write clones (ReFS block cloning, APFS clones, Btrfs reflinks) still count as separate space.
 - "In use" detection: Windows refuses to move open folders; Linux checks open files; macOS relies on idle time and editor detection.
 - Agent storage paths change between versions; `agentdisk adapters` shows what was found on your machine.
-- `agentdisk adapters --found` shows only the agents and tools that have folders on this computer.
 
 ## Sister tools
 

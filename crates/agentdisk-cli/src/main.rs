@@ -905,12 +905,20 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
 }
 
 fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
-    let a = parse(rest, &["adapters"], &["json", "found"])?;
+    let a = parse(rest, &["adapters", "test"], &["json", "found"])?;
     if a.has("help") {
-        outln!("agentdisk adapters [--adapters <dir>]... [--found] [--json]\n\nList known agents and their data locations.\n--found shows only the agents with at least one folder on this computer.")?;
+        outln!("agentdisk adapters [--adapters <dir>]... [--found] [--json]\nagentdisk adapters --test <file>\n\nList known agents and their data locations.\n--found shows only the agents with at least one folder on this computer.\n--test checks one adapter file: validation with line numbers, the folders its\npaths become on this computer with size, and hints. Exits 0 when valid, 1 when not.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
+    if let Some(file) = a.one("test") {
+        if a.has("json") {
+            return Err("--test prints text; --json is only for listing adapters"
+                .to_string()
+                .into());
+        }
+        return cmd_test_adapter(Path::new(file));
+    }
     let cfg = config::load();
     let mut dirs = cfg.adapters.clone();
     dirs.extend(a.many("adapters").into_iter().map(PathBuf::from));
@@ -1008,6 +1016,89 @@ fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
         "\nAdd an agent: put a .toml file in {}",
         display(&agentdisk_core::paths::config_dir().join("adapters"))
     )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_test_adapter(file: &Path) -> Result<ExitCode, CliError> {
+    let src = match std::fs::read_to_string(file) {
+        Ok(src) => src,
+        Err(e) => {
+            eprintln!("error: {}: {e}", display(file));
+            return Ok(ExitCode::from(1));
+        }
+    };
+    let ad = match adapters::parse_adapter(&src) {
+        Ok(ad) => ad,
+        Err(e) => {
+            eprintln!("error: {}: {e}", display(file));
+            return Ok(ExitCode::from(1));
+        }
+    };
+    outln!("{}: valid — {} [{}]", display(file), ad.name, ad.id)?;
+    if !ad.vendor.is_empty() {
+        outln!("  vendor: {}", ad.vendor)?;
+    }
+    outln!(
+        "  verified: {}",
+        ad.verified.as_deref().unwrap_or("(missing)")
+    )?;
+    outln!(
+        "  policy: {}",
+        ad.policy.as_deref().unwrap_or("(none written)")
+    )?;
+    if ad.paths.is_empty() {
+        outln!("\nNo [[path]] entries.")?;
+    } else {
+        outln!("\nPaths:")?;
+    }
+    for p in &ad.paths {
+        let kind = match p.kind {
+            adapters::Kind::Dir => "",
+            adapters::Kind::Worktree => ", worktree",
+        };
+        let documented = if p.documented {
+            "documented"
+        } else {
+            "undocumented"
+        };
+        outln!("  {} [{}]{kind}, {documented}", p.id, p.class)?;
+        if !p.applies_here() {
+            outln!(
+                "    not used on {} (platforms: {})",
+                std::env::consts::OS,
+                p.platforms.join(", ")
+            )?;
+            continue;
+        }
+        let matches = agentdisk_core::paths::expand(&p.template);
+        if matches.is_empty() {
+            match agentdisk_core::paths::resolve_template(&p.template) {
+                Some(resolved) => outln!("    · {} — not found", display(&resolved))?,
+                None => outln!("    · {} — cannot resolve on this computer", p.template)?,
+            }
+            continue;
+        }
+        let mut total = 0u64;
+        for path in &matches {
+            match size::measure(path, size::default_threads()) {
+                Ok(t) => {
+                    total += t.allocated_bytes;
+                    outln!("    ✓ {} — {}", display(path), human(t.allocated_bytes))?;
+                }
+                Err(e) => outln!("    ✓ {} — cannot measure: {e}", display(path))?,
+            }
+        }
+        if matches.len() > 1 {
+            outln!("    total: {}", human(total))?;
+        }
+    }
+    let hints = adapters::hints(&ad);
+    if !hints.is_empty() {
+        outln!("\nHints (these do not affect validity):")?;
+        for hint in hints {
+            outln!("  - {hint}")?;
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 

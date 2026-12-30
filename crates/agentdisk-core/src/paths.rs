@@ -162,6 +162,41 @@ pub fn expand(template: &str) -> Vec<PathBuf> {
     expand_from(template, Path::new(""), false).unwrap_or_default()
 }
 
+/// Resolve placeholders in a template without touching the filesystem.
+/// A `*` segment stays in the result. Returns `None` when a placeholder
+/// cannot be resolved on this computer.
+pub fn resolve_template(template: &str) -> Option<PathBuf> {
+    let mut path: Option<PathBuf> = None;
+    for (i, seg) in split_segments(template).into_iter().enumerate() {
+        if i == 0 {
+            if seg.is_empty() {
+                path = Some(PathBuf::from("/"));
+                continue;
+            }
+            if seg.len() == 2 && seg.ends_with(':') {
+                path = Some(PathBuf::from(format!("{seg}\\")));
+                continue;
+            }
+        }
+        if seg.is_empty() {
+            continue;
+        }
+        let mut current = path.take().unwrap_or_default();
+        if let Some(name) = seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+            let resolved = placeholder(name)?;
+            if i == 0 {
+                current = resolved;
+            } else {
+                current.push(resolved);
+            }
+        } else {
+            current.push(seg);
+        }
+        path = Some(current);
+    }
+    path
+}
+
 /// Keep templates use the home directory as their stable base and surface access errors.
 pub(crate) fn expand_keep(template: &str) -> io::Result<Vec<PathBuf>> {
     let base = home();
@@ -329,6 +364,15 @@ mod tests {
         assert!(expand(&format!("{}/nope/*", slashed(&root))).is_empty());
         assert!(expand("{repo}/.claude/worktrees/*").is_empty());
         assert!(expand("{unknown}/x").is_empty());
+        assert_eq!(
+            resolve_template("{home}/.agentdisk/missing/*"),
+            Some(home().join(".agentdisk/missing/*"))
+        );
+        assert_eq!(
+            resolve_template(&format!("{}/missing", slashed(&root))),
+            Some(root.join("missing"))
+        );
+        assert!(resolve_template("{unknown}/x").is_none());
         assert_eq!(
             split_segments("{env:A|home/.x}/y/*"),
             vec!["{env:A|home/.x}", "y", "*"]
