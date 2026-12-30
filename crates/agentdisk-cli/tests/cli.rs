@@ -328,6 +328,27 @@ fn help_routes_to_subcommands_and_version_rejects_arguments() {
 }
 
 #[test]
+fn typos_get_a_close_suggestion() {
+    let h = tmp("typo-suggest");
+    let (code, out, err) = run(&h, &["sacn"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("Did you mean `scan`"), "{err}");
+    let (code, _, err) = run(&h, &["scan", "--jsno"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("unknown option '--jsno'"), "{err}");
+    assert!(err.contains("Did you mean '--json'"), "{err}");
+    let (code, _, err) = run(&h, &["frobnicate"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("unknown command 'frobnicate'"), "{err}");
+    assert!(!err.contains("Did you mean"), "{err}");
+    let (code, _, err) = run(&h, &["scan", "--bogus"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(!err.contains("Did you mean"), "{err}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn mcp_rejects_unknown_options() {
     let h = tmp("mcp-unknown-option");
     let (code, out, err) = run(&h, &["mcp", "--bogus"]);
