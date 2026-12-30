@@ -3,14 +3,14 @@
 <h1 align="center">agentdisk</h1>
 <p align="center">English | <a href="docs/README.es.md">Español</a></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">Website</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">Get agentdisk</a> · <a href="docs/clients.md">Connect your agent</a></p>
-<p align="center"><b>Disk cleanup for AI coding agents, with undo. See what Claude Code, Cursor, Codex and 31 more left on your disk,<br>check if the next worktrees still fit, and get your space back without losing work.</b></p>
+<p align="center"><b>Disk cleanup for AI coding agents, with undo. See what Claude Code, Cursor, Codex and 32 more left on your disk,<br>check if the next worktrees still fit, and get your space back without losing work.</b></p>
 <p align="center">
   <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="LICENSE"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
   <a href="docs/clients.md"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
-  <a href="#supported-agents-and-tools"><img alt="34 agents and tools" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
+  <a href="#supported-agents-and-tools"><img alt="35 agents and tools" src="https://img.shields.io/badge/agents%20and%20tools-35-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -203,7 +203,7 @@ the `agentdisk` binary, so [install it](#install) first.
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
 Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
-Hugging Face cache · Godot editor · Playwright · ReversePort
+Hugging Face cache · Godot editor · Playwright · ReversePort · Nimbalyst
 
 Each one is a small TOML file. Missing one, or a path changed? [Add an adapter](docs/adapters.md).
 
@@ -211,7 +211,7 @@ Each one is a small TOML file. Missing one, or a path changed? [Add an adapter](
 
 | | agentdisk | Disk analyzers (WizTree, dua, WinDirStat) | Build cleaners (kondo, npkill) | Agents' own cleanup |
 |---|---|---|---|---|
-| Knows which agent made a folder | Yes, 34 agents and tools | No | No | Only its own |
+| Knows which agent made a folder | Yes, 35 agents and tools | No | No | Only its own |
 | Knows what is safe to delete | Yes, with git checks | No | Build folders only | Its own data |
 | Counts hardlinked bytes once | Yes | Some do | No | — |
 | Undo | Quarantine + restore | No | No | Varies |
