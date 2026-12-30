@@ -280,6 +280,23 @@ pub fn known_caches() -> Vec<Cache> {
                 .join("boxes"),
             "vagrant box prune",
         ),
+        cache(
+            "Electron downloads",
+            env("ELECTRON_CACHE")
+                .unwrap_or_else(|| cache_dir("electron/Cache", "electron", "electron")),
+            "delete the folder; the next build downloads Electron again",
+        ),
+        cache(
+            "electron-builder downloads",
+            env("ELECTRON_BUILDER_CACHE").unwrap_or_else(|| {
+                cache_dir(
+                    "electron-builder/Cache",
+                    "electron-builder",
+                    "electron-builder",
+                )
+            }),
+            "delete the folder; the next build downloads the tools again",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(

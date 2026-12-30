@@ -4097,3 +4097,76 @@ fn explain_recognizes_vagrant_box_cache() {
     }
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_electron_download_caches() {
+    let h = tmp("electron-caches");
+    let default_electron = if cfg!(windows) {
+        h.join("AppData/Local/electron/Cache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/electron")
+    } else {
+        h.join(".cache/electron")
+    };
+    let default_builder = if cfg!(windows) {
+        h.join("AppData/Local/electron-builder/Cache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/electron-builder")
+    } else {
+        h.join(".cache/electron-builder")
+    };
+    let custom_electron = h.join("relocated/electron");
+    let custom_builder = h.join("relocated/electron-builder");
+    for (folder, name, hint, env_var, custom, relocated) in [
+        (
+            default_electron,
+            "Electron downloads",
+            "downloads Electron again",
+            "ELECTRON_CACHE",
+            &custom_electron,
+            false,
+        ),
+        (
+            custom_electron.clone(),
+            "Electron downloads",
+            "downloads Electron again",
+            "ELECTRON_CACHE",
+            &custom_electron,
+            true,
+        ),
+        (
+            default_builder,
+            "electron-builder downloads",
+            "downloads the tools again",
+            "ELECTRON_BUILDER_CACHE",
+            &custom_builder,
+            false,
+        ),
+        (
+            custom_builder.clone(),
+            "electron-builder downloads",
+            "downloads the tools again",
+            "ELECTRON_BUILDER_CACHE",
+            &custom_builder,
+            true,
+        ),
+    ] {
+        let entry = folder.join("hash/file.zip");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        cmd.env_remove("ELECTRON_CACHE")
+            .env_remove("ELECTRON_BUILDER_CACHE");
+        if relocated {
+            cmd.env(env_var, custom);
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
