@@ -3913,3 +3913,61 @@ fn explain_recognizes_coursier_and_ivy_caches() {
     }
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_hex_and_mix_caches() {
+    let h = tmp("elixir-caches");
+    let custom_hex = h.join("relocated/hex");
+    let custom_mix = h.join("relocated/mix");
+    for (folder, name, hint, env_var, custom, relocated) in [
+        (
+            h.join(".hex/packages"),
+            "Hex packages cache",
+            "Hex downloads packages again",
+            Some("HEX_HOME"),
+            &custom_hex,
+            false,
+        ),
+        (
+            custom_hex.join("packages"),
+            "Hex packages cache",
+            "Hex downloads packages again",
+            Some("HEX_HOME"),
+            &custom_hex,
+            true,
+        ),
+        (
+            h.join(".mix/archives"),
+            "Mix archives",
+            "mix archive.uninstall",
+            Some("MIX_HOME"),
+            &custom_mix,
+            false,
+        ),
+        (
+            custom_mix.join("archives"),
+            "Mix archives",
+            "mix archive.uninstall",
+            Some("MIX_HOME"),
+            &custom_mix,
+            true,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        cmd.env_remove("HEX_HOME").env_remove("MIX_HOME");
+        if relocated {
+            cmd.env(env_var.unwrap(), custom);
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
