@@ -4071,3 +4071,29 @@ fn explain_recognizes_zig_global_cache() {
     }
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_vagrant_box_cache() {
+    let h = tmp("vagrant-cache");
+    let default_dir = h.join(".vagrant.d/boxes");
+    let custom_home = h.join("relocated/vagrant");
+    for (folder, relocated) in [(default_dir, false), (custom_home.join("boxes"), true)] {
+        let entry = folder.join("hash/0/libvirt");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("VAGRANT_HOME", &custom_home);
+        } else {
+            cmd.env_remove("VAGRANT_HOME");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Vagrant boxes"), "{text}");
+        assert!(
+            text.contains("vagrant box prune") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}

@@ -273,6 +273,13 @@ pub fn known_caches() -> Vec<Cache> {
             env("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| cache_dir("zig", "zig", "zig")),
             "delete the folder; Zig rebuilds its global cache by itself",
         ),
+        cache(
+            "Vagrant boxes",
+            env("VAGRANT_HOME")
+                .unwrap_or_else(|| h.join(".vagrant.d"))
+                .join("boxes"),
+            "vagrant box prune",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
