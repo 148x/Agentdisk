@@ -3681,6 +3681,54 @@ fn explain_recognizes_default_and_relocated_composer_cache() {
 }
 
 #[test]
+fn explain_recognizes_bundler_and_rubygems_caches() {
+    let h = tmp("ruby-caches");
+    let default_bundler = h.join(".bundle");
+    let custom_bundler = h.join("relocated/bundle");
+    let gem_home = h.join("relocated/gems");
+
+    for (root, relocated) in [
+        (default_bundler.clone(), false),
+        (custom_bundler.clone(), true),
+    ] {
+        let entry = root.join("cache/ruby/2.5.0");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("BUNDLE_USER_HOME", &custom_bundler);
+        } else {
+            cmd.env_remove("BUNDLE_USER_HOME");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Bundler cache"), "{text}");
+        assert!(
+            text.contains("bundle cache --prune") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+
+    let gems = gem_home.join("cache/rake-13.0.0.gem");
+    fs::create_dir_all(gems.parent().unwrap()).unwrap();
+    fs::write(&gems, b"gem").unwrap();
+    let out = bin(&h)
+        .env("GEM_HOME", &gem_home)
+        .arg("explain")
+        .arg(&gems)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Inside the RubyGems cache"), "{text}");
+    assert!(
+        text.contains("gem cleanup") && text.contains("Verdict: keep"),
+        "{text}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn explain_recognizes_default_and_relocated_cpp_caches() {
     let h = tmp("cpp-caches");
     let default_vcpkg = if cfg!(windows) {

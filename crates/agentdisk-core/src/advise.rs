@@ -311,7 +311,21 @@ pub fn known_caches() -> Vec<Cache> {
                 .unwrap_or_else(|| cache_dir("Composer", "composer", "composer")),
             "composer clear-cache",
         ),
+        cache(
+            "Bundler cache",
+            env("BUNDLE_USER_HOME")
+                .unwrap_or_else(|| h.join(".bundle"))
+                .join("cache"),
+            "bundle cache --prune",
+        ),
     ];
+    if let Some(gem_home) = env("GEM_HOME") {
+        all.push(cache(
+            "RubyGems cache",
+            gem_home.join("cache"),
+            "gem cleanup",
+        ));
+    }
     if !cfg!(windows) {
         all.push(cache(
             "Homebrew downloads",
