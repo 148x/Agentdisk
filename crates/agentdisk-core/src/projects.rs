@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: ".jekyll-cache",
+        ecosystem: "jekyll",
+        markers: &["_config.yml"],
+        editor: None,
+        rebuild: "automatic",
+    },
 ];
 
 /// Folder names never descended into while walking.

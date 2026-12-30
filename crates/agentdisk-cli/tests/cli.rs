@@ -3008,3 +3008,32 @@ fn cmake_build_folders_need_a_cache_file_inside() {
     );
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn jekyll_cache_build_folders_need_a_marker() {
+    let h = tmp("jekyll-cache");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".jekyll-cache");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("_config.yml"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".jekyll-cache")
+            && out.contains("jekyll"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
