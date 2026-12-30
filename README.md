@@ -130,7 +130,7 @@ In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works:
 | `size <dir>` | Size, size on disk, freed if deleted | No |
 | `advise [-p dir]` | Shared stores (pnpm, uv), duplicates, caches, Docker/WSL disks, agent settings | No |
 | `fit [repo] [--worktrees N] [--need GB] [--at dir]` | Will new worktrees, a big install or a build still fit? Exit code 0 yes, 1 no | No |
-| `check [--path dir]` | Fast warning when space is low, on the home drive and the drive you work on, or when worktrees pile up (for hooks) | No |
+| `check [--path dir] [--strict]` | Fast warning when space is low, on the home drive and the drive you work on, or when worktrees pile up (for hooks). `--strict` exits 1 on a warning | No |
 | `adapters` | Which agents and tools are known, and found here | No |
 | `plan [-p dir] [--free GB] [--full-paths]` | Saves a cleanup plan; with `--free` just enough for that much space | Writes a plan file |
 | `plans` | Saved plans, newest first, with size and whether they were applied | No |

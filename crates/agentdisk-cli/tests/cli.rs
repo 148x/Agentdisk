@@ -2063,6 +2063,59 @@ fn check_uses_configured_adapters_and_thresholds_with_flag_overrides() {
 }
 
 #[test]
+fn check_strict_turns_warnings_into_exit_code_one() {
+    let h = configured_check_home("check-strict");
+    let (code, out, err) = run(&h, &["check", "--strict"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("agentdisk: "), "{out}");
+
+    let no_warnings = [
+        "check",
+        "--strict",
+        "--min-free-gb",
+        "0",
+        "--max-worktrees",
+        "2",
+    ];
+    let (code, out, err) = run(&h, &no_warnings);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("agentdisk: OK"), "{out}");
+
+    let (code, out, err) = run(&h, &["check", "--strict", "--json"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let health = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert!(!health.get("warnings").unwrap().as_arr().unwrap().is_empty());
+
+    let (code, out, err) = run(&h, &["check", "--strict", "--quiet"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("agentdisk: ") && err.is_empty(), "{out}{err}");
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "check",
+            "--strict",
+            "--quiet",
+            "--min-free-gb",
+            "0",
+            "--max-worktrees",
+            "2",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.is_empty() && err.is_empty(), "{out}{err}");
+
+    let (code, _, err) = run(&h, &["check", "--strict", "--bogus"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unknown option"), "{err}");
+
+    let (code, out, err) = run(&h, &["check", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--strict") && out.contains("exits 1"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn mcp_check_uses_configured_adapters_and_thresholds() {
     use std::io::Write;
     let h = configured_check_home("mcp-check-config");

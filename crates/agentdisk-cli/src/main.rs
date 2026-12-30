@@ -794,10 +794,10 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
     let a = parse(
         rest,
         &["min-free-gb", "max-worktrees", "path"],
-        &["json", "quiet"],
+        &["json", "quiet", "strict"],
     )?;
     if a.has("help") {
-        outln!("agentdisk check [--min-free-gb 20] [--max-worktrees 20] [--path <dir>] [--json] [--quiet]\n\nFast. Prints a warning when space is low or agent worktrees pile up.\nLooks at the home drive and at the drive of --path (default: the current folder).\nLimits default to min_free_gb and max_worktrees in config.toml (both 20 when unset).\nAlways exits 0, so it is safe in hooks. --quiet prints only warnings.")?;
+        outln!("agentdisk check [--min-free-gb 20] [--max-worktrees 20] [--path <dir>] [--json] [--quiet] [--strict]\n\nFast. Prints a warning when space is low or agent worktrees pile up.\nLooks at the home drive and at the drive of --path (default: the current folder).\nLimits default to min_free_gb and max_worktrees in config.toml (both 20 when unset).\nExits 0, so it is safe in hooks. --quiet prints only warnings.\n--strict exits 1 when there is a warning, and 2 for wrong use.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
@@ -814,6 +814,9 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
         outln!("{}", check::to_json(&h))?;
     } else if !(a.has("quiet") && h.warnings.is_empty()) {
         out!("{}", check::render(&h))?;
+    }
+    if a.has("strict") && !h.warnings.is_empty() {
+        return Ok(ExitCode::from(1));
     }
     Ok(ExitCode::SUCCESS)
 }
