@@ -259,6 +259,7 @@ come from user reports and are reported only.
 - Copy-on-write clones (ReFS block cloning, APFS clones, Btrfs reflinks) still count as separate space.
 - "In use" detection: Windows refuses to move open folders; Linux checks open files; macOS relies on idle time and editor detection.
 - Agent storage paths change between versions; `agentdisk adapters` shows what was found on your machine.
+- `agentdisk adapters --found` shows only the agents and tools that have folders on this computer.
 
 ## Sister tools
 

@@ -2088,6 +2088,55 @@ fn playwright_relative_downloads_stay_out_of_build_plans() {
 }
 
 #[test]
+fn adapters_found_lists_only_agents_present() {
+    let h = tmp("adapters-found");
+    let run_clean = |args: &[&str]| {
+        let out = bin(&h)
+            .env_remove("OLLAMA_MODELS")
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, out, err) = run_clean(&["adapters", "--found"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("No known agents"), "{out}");
+    let (code, out, _) = run_clean(&["adapters", "--found", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.trim(), "[]");
+
+    fs::create_dir_all(h.join(".claude").join("projects")).unwrap();
+    let (code, out, err) = run_clean(&["adapters", "--found"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Claude Code"), "{out}");
+    assert!(!out.contains("Cursor"), "{out}");
+    let (code, out, _) = run_clean(&["adapters", "--found", "--json"]);
+    assert_eq!(code, 0);
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    let arr = v.as_arr().unwrap();
+    assert!(
+        arr.iter()
+            .any(|a| a.get("id").and_then(|x| x.as_str()) == Some("claude-code")),
+        "{out}"
+    );
+    assert!(
+        arr.iter().all(|a| a
+            .get("paths")
+            .unwrap()
+            .as_arr()
+            .unwrap()
+            .iter()
+            .any(|p| p.get("found").and_then(|x| x.as_bool()) == Some(true))),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn adapters_and_check() {
     let h = tmp("adapters");
     let (code, out, _) = run(&h, &["adapters"]);
