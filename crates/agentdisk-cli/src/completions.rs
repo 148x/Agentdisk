@@ -99,6 +99,16 @@ static COMMANDS: &[CommandSpec] = &[
             flag("--full-paths", None, "Show full paths"),
             takes("--agent", None, ValueKind::Arg, "Only this agent"),
             flag("--markdown", None, "Markdown tables for sharing"),
+            flag("--save", None, "Add the totals to the history"),
+            HELP,
+        ],
+    },
+    CommandSpec {
+        name: "history",
+        summary: "How disk use changed over saved scans",
+        options: &[
+            takes("--by", None, ValueKind::Arg, "Group by week or month"),
+            flag("--json", None, "Machine-readable output"),
             HELP,
         ],
     },

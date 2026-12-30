@@ -8,7 +8,7 @@ use agentdisk_core::paths::display;
 use agentdisk_core::scan::{self, ScanOptions};
 use agentdisk_core::size::{self, human};
 use agentdisk_core::{
-    adapters, advise, check, compact, compare, config, explain, fit, mcp, VERSION,
+    adapters, advise, check, compact, compare, config, explain, fit, history, mcp, VERSION,
 };
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -78,6 +78,7 @@ LOOK (read-only):
     check       Fast check of free space and agent worktrees (for hooks)
     adapters    List the agents agentdisk knows and where they keep data
     plans       List saved cleanup plans (--prune removes the ones nobody needs)
+    history     How agent disk use changed over saved scans (see scan --save)
     quarantine  Show what earlier cleanups moved aside
 
 CLEAN UP (always reversible first):
@@ -332,10 +333,10 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let a = parse(
         rest,
         &valued,
-        &["json", "no-agents", "full-paths", "markdown"],
+        &["json", "no-agents", "full-paths", "markdown", "save"],
     )?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--agent <id>]... [--json] [--markdown] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--markdown prints Markdown tables with home folders shown as ~ for sharing.\n--agent limits the report to the chosen agents; repeat it for several. Unknown ids exit 2 with the known ids.\nFolders under skip in config.toml are not entered or measured.")?;
+        outln!("agentdisk scan [-p <dir>]... [--agent <id>]... [--json] [--markdown] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths] [--save]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--markdown prints Markdown tables with home folders shown as ~ for sharing.\n--agent limits the report to the chosen agents; repeat it for several. Unknown ids exit 2 with the known ids.\nFolders under skip in config.toml are not entered or measured.\n--save adds the totals of this scan to the history file (see `agentdisk history`).")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -348,6 +349,11 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
                 .map_err(|e| format!("invalid JSON in comparison file '{path}': {e}"))
         })
         .transpose()?;
+    if a.has("save") && a.has("agent") {
+        return Err("--save keeps the totals of a whole scan; leave out --agent"
+            .to_string()
+            .into());
+    }
     let cfg = config::load();
     print_warnings(&cfg);
     let view = scan::View {
@@ -389,6 +395,41 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         out!("{}", scan::render_markdown_view(&r, &view))?;
     } else {
         out!("{}", scan::render_view(&r, &view))?;
+    }
+    if a.has("save") {
+        let path = history::path();
+        history::append(&path, &history::record_from_report(&r))?;
+        let note = format!("Saved to history: {}", display(&path));
+        if a.has("json") || a.has("markdown") {
+            eprintln!("{note}");
+        } else {
+            outln!("{note}")?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_history(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(rest, &["by"], &["json"])?;
+    if a.has("help") {
+        outln!("agentdisk history [--by week|month] [--json]\n\nRead-only overview of disk use over saved scans.\nSave a scan with `agentdisk scan --save`; without --save nothing is stored.\nA damaged line in the history file is skipped with a warning.")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    no_positionals(&a, None)?;
+    let by = match a.one("by") {
+        None | Some("week") => history::By::Week,
+        Some("month") => history::By::Month,
+        Some(other) => return Err(format!("--by expects 'week' or 'month', got '{other}'").into()),
+    };
+    let (records, warnings) = history::load(&history::path());
+    for w in &warnings {
+        eprintln!("warning: {w}");
+    }
+    let periods = history::summarize(&records, by);
+    if a.has("json") {
+        outln!("{}", history::to_json(by, &periods).pretty())?;
+    } else {
+        out!("{}", history::render(by, &periods))?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -1272,6 +1313,7 @@ fn run(args: &[String]) -> Result<ExitCode, CliError> {
 fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
     match cmd {
         "scan" => cmd_scan(rest),
+        "history" => cmd_history(rest),
         "size" => cmd_size(rest),
         "explain" => cmd_explain(rest),
         "advise" => cmd_advise(rest),

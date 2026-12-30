@@ -308,7 +308,7 @@ pub fn known_caches() -> Vec<Cache> {
         cache(
             "Composer cache",
             env("COMPOSER_CACHE_DIR")
-                .unwrap_or_else(|| cache_dir("Composer/cache", "Composer", "composer")),
+                .unwrap_or_else(|| cache_dir("Composer", "composer", "composer")),
             "composer clear-cache",
         ),
     ];

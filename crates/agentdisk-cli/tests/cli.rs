@@ -335,8 +335,8 @@ fn completions_have_every_option_of_the_help() {
     let h = tmp("completions-help");
     let (_, fish, _) = run(&h, &["completions", "fish"]);
     for command in [
-        "scan", "size", "explain", "advise", "fit", "check", "adapters", "plan", "plans", "apply",
-        "restore", "purge", "compact", "config",
+        "scan", "history", "size", "explain", "advise", "fit", "check", "adapters", "plan",
+        "plans", "apply", "restore", "purge", "compact", "config",
     ] {
         let (_, help, _) = run(&h, &[command, "--help"]);
         let usage = help.split("\n\n").next().unwrap();
@@ -3652,9 +3652,9 @@ fn explain_names_a_shared_package_cache_and_its_cleanup() {
 fn explain_recognizes_default_and_relocated_composer_cache() {
     let h = tmp("composer-cache");
     let default_dir = if cfg!(windows) {
-        h.join("AppData/Local/Composer/cache")
+        h.join("AppData/Local/Composer")
     } else if cfg!(target_os = "macos") {
-        h.join("Library/Caches/Composer")
+        h.join("Library/Caches/composer")
     } else {
         h.join(".cache/composer")
     };
@@ -4228,4 +4228,70 @@ fn explain_recognizes_jetbrains_ide_caches() {
         "{text}"
     );
     fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn scan_save_writes_history_and_history_shows_it() {
+    let home = tmp("history");
+    let projects = home.join("projects");
+    fs::create_dir_all(projects.join("node_modules")).unwrap();
+    fs::write(projects.join("package.json"), "{}").unwrap();
+    fs::write(projects.join("package-lock.json"), "{}").unwrap();
+    fs::write(projects.join("node_modules/item"), "sample").unwrap();
+    let path = projects.to_str().unwrap();
+    let history_file = home.join("agentdisk").join("history.jsonl");
+
+    // Without --save, nothing is written.
+    let (code, out, _err) = run(&home, &["scan", "-p", path, "--no-agents", "--json"]);
+    assert_eq!(code, 0);
+    assert!(!history_file.exists(), "scan without --save must not write");
+    assert!(out.contains("\"schema_version\""));
+
+    // Two saved scans add two lines, and history reads them.
+    for _ in 0..2 {
+        let (code, _out, _err) = run(
+            &home,
+            &["scan", "-p", path, "--no-agents", "--json", "--save"],
+        );
+        assert_eq!(code, 0);
+    }
+    let lines = fs::read_to_string(&history_file).unwrap();
+    assert_eq!(lines.lines().count(), 2);
+    assert!(lines
+        .lines()
+        .all(|l| agentdisk_core::json::parse(l).is_ok()));
+    assert!(
+        !lines.contains(path),
+        "history stores totals only, no paths"
+    );
+
+    let (code, out, err) = run(&home, &["history", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let value = agentdisk_core::json::parse(&out).unwrap();
+    assert_eq!(
+        value
+            .get("schema_version")
+            .and_then(agentdisk_core::json::Value::as_u64),
+        Some(1)
+    );
+    assert_eq!(
+        value
+            .get("periods")
+            .and_then(agentdisk_core::json::Value::as_arr)
+            .map(|p| p.len()),
+        Some(1)
+    );
+    let (code, out, _err) = run(&home, &["history", "--by", "month"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("History by month"));
+
+    // A damaged line is skipped with a warning and still exits 0.
+    let mut lines = fs::read_to_string(&history_file).unwrap();
+    lines.push_str("not json\n");
+    fs::write(&history_file, lines).unwrap();
+    let (code, out, err) = run(&home, &["history"]);
+    assert_eq!(code, 0);
+    assert!(err.contains("warning: history line 3 is damaged"), "{err}");
+    assert!(out.contains("History by week"));
+    fs::remove_dir_all(home).unwrap();
 }
