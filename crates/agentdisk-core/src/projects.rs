@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: "build",
+        ecosystem: "gleam",
+        markers: &["gleam.toml"],
+        editor: None,
+        rebuild: "gleam build",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -560,5 +567,21 @@ mod tests {
                 rule.markers
             );
         }
+    }
+
+    #[test]
+    fn recognizes_gleam_build_dir_with_marker_only() {
+        let root = temp_dir("eco_gleam-build");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("build/cache")).unwrap();
+        fs::write(project.join("gleam.toml"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("build"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "gleam");
+        assert_eq!(rule.rebuild, "gleam build");
+        let unmarked = root.join("notes/build");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
