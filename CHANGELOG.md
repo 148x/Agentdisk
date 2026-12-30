@@ -24,6 +24,7 @@ Almost all of this release was made by contributors. Thank you, @148x, @mbogdano
 - `adapters --found` lists only the agents and tools on this computer. Thanks to @mbogdanov! (#169, #221)
 - `adapters --test <file>` checks an adapter file you are writing and shows where its paths lead. Thanks to @148x! (#176, #212)
 - `advise` and `explain` know the caches of ccache, Conda, Coursier, Ivy, Hex, Mix, Cabal, Stack, Zig, Vagrant, Electron, electron-builder, Composer and the JetBrains IDEs, also when most of them were moved. Thanks to @mbogdanov! (#148, #150 to #156, #158, #159, #234 to #236, #239 to #244, #249)
+- Build folders of 14 more ecosystems are recognized: Terraform, Composer, Elixir `deps`, Dune, Erlang, Gleam, sbt, shadow-cljs, PlatformIO, AWS SAM, Jekyll, Gatsby, Carthage and .NET `bin`. Names that people also use for their own files count only next to their marker and inside git, and a `.terraform` with your workspace choice is kept. Thanks to @mbogdanov! (#134 to #147, #250 to #263)
 - Sizes in GB accept decimals: `fit --need 0.5`, `fit --min-free-gb`, `plan --free` and `check --min-free-gb`, and `need_gb` and `free_gb` over MCP. Thanks to @moaedsamer! (#167, #203)
 - `check --strict` exits 1 on a warning, so a CI job can stop before the disk is full. Thanks to @148x! (#171, #205)
 - `scan --markdown` prints the report as Markdown tables to paste in an issue or chat, with the home folder shown as `~`. Thanks to @148x! (#178, #206)

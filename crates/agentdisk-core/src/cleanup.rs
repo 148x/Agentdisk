@@ -304,8 +304,23 @@ fn quarantined_on(at: &Path) -> u64 {
         .sum()
 }
 
+/// Folder names that people also use for their own files. They count as
+/// output only next to their marker file, and only in a git worktree.
+const COMMON_NAMES: &[&str] = &["bin", "deps", "vendor", "Carthage", ".terraform"];
+
+/// Ecosystems whose folder is only planned when git confirms it is ignored.
+const NEEDS_GIT: &[&str] = &["maven", "scala", "gleam"];
+
+/// `.terraform` can hold choices that `terraform init` does not bring back:
+/// the selected workspace and the backend settings given by hand.
+fn terraform_choice(dir: &Path) -> Option<&'static str> {
+    ["environment", "terraform.tfstate"]
+        .into_iter()
+        .find(|f| dir.join(f).symlink_metadata().is_ok())
+}
+
 /// Ignored entries that may be lost with a worktree: build output only.
-fn ignored_is_regenerable(entry: &str) -> bool {
+fn ignored_is_regenerable(root: &Path, entry: &str) -> bool {
     let e = entry.trim_end_matches('/');
     let last = e.rsplit('/').next().unwrap_or(e);
     if last.ends_with(".log") || last.ends_with(".pyc") || last.ends_with(".tsbuildinfo") {
@@ -322,8 +337,15 @@ fn ignored_is_regenerable(entry: &str) -> bool {
         "Thumbs.db",
         ".pnpm-store",
     ];
-    e.split('/')
-        .any(|c| EXTRA.contains(&c) || projects::RULES.iter().any(|r| r.dir == c))
+    let mut at = root.to_path_buf();
+    e.split('/').any(|c| {
+        at.push(c);
+        if COMMON_NAMES.contains(&c) {
+            return projects::rule_for(&at).is_some()
+                && (c != ".terraform" || terraform_choice(&at).is_none());
+        }
+        EXTRA.contains(&c) || projects::RULES.iter().any(|r| r.dir == c)
+    })
 }
 
 /// Exact name, or a prefix for longer names (`godot` matches
@@ -367,7 +389,7 @@ pub fn check_worktree(w: &WorktreeItem, now: u64, min_days: u64) -> Result<Strin
     };
     let risky: Vec<&String> = ignored
         .iter()
-        .filter(|e| !ignored_is_regenerable(e))
+        .filter(|e| !ignored_is_regenerable(&w.path, e))
         .collect();
     if !risky.is_empty() {
         let list: Vec<&str> = risky.iter().take(3).map(|s| s.as_str()).collect();
@@ -415,10 +437,19 @@ pub(crate) fn check_build(
         ));
     }
     match git::is_ignored(path) {
-        None if rule.ecosystem == "maven" => return Err("not in a git worktree".into()),
+        None if NEEDS_GIT.contains(&rule.ecosystem) || COMMON_NAMES.contains(&rule.dir) => {
+            return Err("not in a git worktree".into())
+        }
         Some(false) => return Err("not ignored by git".into()),
         Some(true) if git::has_tracked(path) => return Err("contains files tracked by git".into()),
         _ => {}
+    }
+    if rule.ecosystem == "terraform" {
+        if let Some(file) = terraform_choice(path) {
+            return Err(format!(
+                "`{file}` in it holds your workspace or backend choice, which `terraform init` does not bring back"
+            ));
+        }
     }
     if let Some(ed) = rule.editor {
         if running_editor(procs, ed) {
@@ -1908,13 +1939,66 @@ mod tests {
 
     #[test]
     fn ignored_entry_rules() {
-        assert!(ignored_is_regenerable("node_modules/"));
-        assert!(ignored_is_regenerable("packages/web/node_modules/"));
-        assert!(ignored_is_regenerable("target/"));
-        assert!(ignored_is_regenerable("debug.log"));
-        assert!(!ignored_is_regenerable(".env"));
-        assert!(!ignored_is_regenerable("secrets/key.pem"));
-        assert!(!ignored_is_regenerable(".claude/settings.local.json"));
+        let none = Path::new("/nonexistent/wt");
+        assert!(ignored_is_regenerable(none, "node_modules/"));
+        assert!(ignored_is_regenerable(none, "packages/web/node_modules/"));
+        assert!(ignored_is_regenerable(none, "target/"));
+        assert!(ignored_is_regenerable(none, "debug.log"));
+        assert!(!ignored_is_regenerable(none, ".env"));
+        assert!(!ignored_is_regenerable(none, "secrets/key.pem"));
+        assert!(!ignored_is_regenerable(none, ".claude/settings.local.json"));
+    }
+
+    #[test]
+    fn common_folder_names_need_their_marker() {
+        let root = crate::testutil::temp_dir("common-names");
+        for (dir, marker) in [
+            ("bin", "App.csproj"),
+            ("deps", "mix.exs"),
+            ("vendor", "composer.json"),
+            ("Carthage", "Cartfile"),
+            (".terraform", "main.tf"),
+        ] {
+            fs::create_dir_all(root.join("own").join(dir)).unwrap();
+            fs::create_dir_all(root.join("app").join(dir)).unwrap();
+            fs::write(root.join("app").join(marker), "").unwrap();
+            assert!(
+                !ignored_is_regenerable(&root, &format!("own/{dir}/")),
+                "{dir}"
+            );
+            assert!(
+                ignored_is_regenerable(&root, &format!("app/{dir}/")),
+                "{dir}"
+            );
+            assert_eq!(
+                check_build(&root.join("app").join(dir), Some(30), 1024, 14, &[]),
+                Err("not in a git worktree".into()),
+                "{dir}"
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn terraform_keeps_the_chosen_workspace() {
+        let root = crate::testutil::temp_dir("terraform-choice");
+        let dir = root.join(".terraform");
+        fs::create_dir_all(dir.join("providers")).unwrap();
+        fs::write(root.join("main.tf"), "").unwrap();
+        fs::write(root.join(".gitignore"), ".terraform/\n").unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        assert!(check_build(&dir, Some(30), 1024, 14, &[]).is_ok());
+        assert!(ignored_is_regenerable(&root, ".terraform/"));
+        fs::write(dir.join("environment"), "production").unwrap();
+        let kept = check_build(&dir, Some(30), 1024, 14, &[]).unwrap_err();
+        assert!(kept.contains("environment"), "{kept}");
+        assert!(!ignored_is_regenerable(&root, ".terraform/"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
