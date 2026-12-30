@@ -411,6 +411,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "mix deps.get",
     },
+    EcoRule {
+        dir: "_build",
+        ecosystem: "ocaml",
+        markers: &["dune-project"],
+        editor: None,
+        rebuild: "dune build",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -727,6 +734,22 @@ mod tests {
         assert_eq!(rule.ecosystem, "elixir");
         assert_eq!(rule.rebuild, "mix deps.get");
         let unmarked = root.join("notes/deps");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_ocaml_dune_build_dir_with_marker_only() {
+        let root = temp_dir("eco_ocaml-dune-build");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("_build/cache")).unwrap();
+        fs::write(project.join("dune-project"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("_build"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "ocaml");
+        assert_eq!(rule.rebuild, "dune build");
+        let unmarked = root.join("notes/_build");
         fs::create_dir_all(&unmarked).unwrap();
         assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
         fs::remove_dir_all(&root).unwrap();
