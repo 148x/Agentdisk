@@ -66,10 +66,6 @@ jobs:
     if: needs.version.outputs.release == 'true'
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -105,10 +101,6 @@ jobs:
           else
             tar czf $name.tar.gz $name
           fi
-      - name: Attest the archive
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: dist/*.*z*
       - uses: actions/upload-artifact@v4
         with:
           name: agentdisk-${{ matrix.target }}
@@ -117,6 +109,10 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write # signs the attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -125,6 +121,10 @@ jobs:
           merge-multiple: true
       - name: npm package
         run: ./scripts/npm-package.sh dist
+      - name: Attest the archives and the npm package
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
       - name: Release notes from CHANGELOG.md
         env:
           TAG: ${{ needs.version.outputs.tag }}

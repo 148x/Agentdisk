@@ -111,7 +111,7 @@ By hand: take the archive for your system from the
 [Releases page](https://github.com/laaielichter/agentdisk/releases/latest), unpack it and put
 `agentdisk` on your `PATH`. `SHA256SUMS.txt` lists the checksums.
 
-Every release archive also has a GitHub build attestation that proves it was built by this
+From 0.5.0 every release archive also has a GitHub build attestation that proves it was built by this
 repository's own release workflow. With the [GitHub CLI](https://cli.github.com) installed, check a
 download yourself:
 
@@ -157,7 +157,7 @@ steps, a complete job example and how to gate a job with `agentdisk fit --need 2
 Redirected and piped `scan` and `plan` tables show full paths. Use `--full-paths` to see the full paths in a terminal too.
 
 Shell completions for bash, zsh, fish and PowerShell: `agentdisk completions bash` prints a script; load it with `source <(agentdisk completions bash)` (or save the output in your shell's completions folder).
-For zsh add `eval "$(agentdisk completions zsh)"` to `~/.zshrc`, for fish `agentdisk completions fish | source`, and in PowerShell run `agentdisk completions powershell | Out-String | Invoke-Expression`.
+For zsh add `eval "$(agentdisk completions zsh)"` to `~/.zshrc`, below `compinit`, for fish `agentdisk completions fish | source`, and in PowerShell run `agentdisk completions powershell | Out-String | Invoke-Expression`.
 
 Every read command has `--json`. See the [JSON formats and examples](docs/json.md).
 Save your projects folder once with `agentdisk config --init`. Change one setting with `agentdisk config set min_free_gb 50`; comments and other lines stay as they are. List settings use TOML syntax, for example `agentdisk config set projects '["~/Projects"]'`.
@@ -202,7 +202,8 @@ Branches are always kept. Quarantine sits on the same drive, so `apply` is insta
 `agentdisk_advise`, `agentdisk_fit`, `agentdisk_check`, `agentdisk_quarantine`) plus `agentdisk_plan`. There is no
 tool to move or delete files. Answers are short by default (the 20 biggest rows), and `json: true` gives the same
 JSON as the command line. On MCP protocol 2025-06-18 and newer, `agentdisk_fit` and `agentdisk_check` also return
-`structuredContent` matching their `outputSchema`; older clients keep getting text.
+`structuredContent` matching their `outputSchema`; older clients keep getting text. Clients that support them also get
+progress while a long scan runs, and ready-made prompts such as `why_disk_full` and `will_worktrees_fit`.
 
 **Claude Code plugin** (MCP server + skill + a disk check when a session starts):
 

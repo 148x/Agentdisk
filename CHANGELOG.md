@@ -4,10 +4,36 @@
 
 ## 0.5.0
 
+Almost all of this release was made by contributors. Thank you, @148x, @mbogdanov and @moaedsamer!
+
+### For agents
+
+- MCP progress: a client that asks for it hears how many folders were measured while a long scan, plan, advice, fit or size still runs. Thanks to @mbogdanov! (#180, #219)
+- MCP prompts: `why_disk_full`, `will_worktrees_fit`, `free_space_safely` and `explain_folder` show up as ready-made commands in clients that support prompts. Thanks to @mbogdanov! (#182, #214)
+- `agentdisk_fit` and `agentdisk_check` return structured results with a schema to clients on MCP 2025-06-18 or newer. Thanks to @148x! (#181, #226)
+- `scan --agent <id>` (MCP `agent`) shows only the agents you name. Thanks to @148x! (#177, #210)
+
+### On the command line
+
+- Tab completion for bash, zsh, fish and PowerShell: `agentdisk completions <shell>`. Thanks to @148x! (#172, #225)
+- `scan`, `plan`, `advise` and `fit` show one changing line in the terminal while they measure. Pipes, `--json` and the MCP server stay silent. Thanks to @mbogdanov! (#173, #227)
+- A typo gets a hint: `agentdisk sacn` answers "Did you mean `scan`?", and options work the same way. Thanks to @mbogdanov! (#168, #223)
+- `check` tells you when quarantine holds items that are ready for `purge`, also in JSON as `quarantine_ready_bytes`. Thanks to @mbogdanov! (#170, #222)
+- `skip = [...]` in `config.toml` leaves folders out of scans completely. Thanks to @148x! (#174, #211)
+- `adapters --found` lists only the agents and tools on this computer. Thanks to @mbogdanov! (#169, #221)
+- `adapters --test <file>` checks an adapter file you are writing and shows where its paths lead. Thanks to @148x! (#176, #212)
+- The compiler cache of ccache is recognized and kept, also when it was moved. Thanks to @mbogdanov! (#151, #234)
 - Sizes in GB accept decimals: `fit --need 0.5`, `fit --min-free-gb`, `plan --free` and `check --min-free-gb`, and `need_gb` and `free_gb` over MCP. Thanks to @moaedsamer! (#167, #203)
 - `check --strict` exits 1 on a warning, so a CI job can stop before the disk is full. Thanks to @148x! (#171, #205)
 - `scan --markdown` prints the report as Markdown tables to paste in an issue or chat, with the home folder shown as `~`. Thanks to @148x! (#178, #206)
 - `config set <key> <value>` changes one setting and keeps your comments and every other line. Thanks to @148x! (#175, #207)
+
+### Docs and safety
+
+- The README in [French](docs/README.fr.md), [German](docs/README.de.md) and [Japanese](docs/README.ja.md). Thanks to @mbogdanov! (#165, #164, #161, #220, #228, #233)
+- New guides: [my disk is full](docs/full-disk.md), [build servers and containers](docs/servers.md), and Cline in [connect your agent](docs/clients.md). Thanks to @mbogdanov! (#201, #200, #202, #215, #213, #218)
+- Release files carry a build attestation: `gh attestation verify <file> --repo laaielichter/Agentdisk` proves that this repository built them. Thanks to @mbogdanov! (#199, #216)
+- The JSON and TOML readers are tested with thousands of random inputs. Thanks to @mbogdanov! (#183, #217)
 
 ## 0.4.2
 

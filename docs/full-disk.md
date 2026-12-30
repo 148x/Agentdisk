@@ -53,9 +53,14 @@ Quarantine is on the same drive: **space comes back only after `purge`.**
 agentdisk purge
 ```
 
-`purge` deletes quarantined items older than 7 days (it asks you first). To get space back right
-away after a plan you just applied, run `agentdisk purge` and confirm. `restore` stops working for
-items that were purged.
+`purge` deletes quarantined items older than 7 days (it asks you first). A plan you applied just now
+is younger than that. To get its space back right away, name the plan and set the age to 0:
+
+```sh
+agentdisk purge --plan <plan-id> --older-than 0
+```
+
+`restore` stops working for items that were purged.
 
 ## What agentdisk leaves alone, and why
 

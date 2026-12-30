@@ -608,14 +608,10 @@ fn invoke(
 ) -> Result<ToolOutput, String> {
     let cfg = config::load();
     let scan_opts = |args: &Value| -> Result<ScanOptions, String> {
-        let adapter_dirs = cfg.adapters.clone();
-        let agent_ids = agent_arg(args)?;
-        scan::validate_agent_ids(&agent_ids, &adapter_dirs)?;
         Ok(ScanOptions {
             projects: projects_arg(args, &cfg)?,
-            adapter_dirs,
+            adapter_dirs: cfg.adapters.clone(),
             max_depth: cfg.max_depth,
-            agent_ids,
             skip: cfg.skip_paths(),
             ..ScanOptions::default()
         })
@@ -634,7 +630,10 @@ fn invoke(
                     .saturating_mul(1024 * 1024),
                 full_paths: true,
             };
-            let r = scan::run_with_progress(&scan_opts(args)?, progress);
+            let mut opts = scan_opts(args)?;
+            opts.agent_ids = agent_arg(args)?;
+            scan::validate_agent_ids(&opts.agent_ids, &opts.adapter_dirs)?;
+            let r = scan::run_with_progress(&opts, progress);
             plain(if json {
                 scan::to_json_view(&r, &view).pretty()
             } else {

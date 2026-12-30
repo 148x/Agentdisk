@@ -40,7 +40,7 @@ ENV PATH="/root/.local/bin:${PATH}"
 ```
 
 `agentdisk scan` reads git worktrees and agent folders, so the checkout must be present in the job
-(for example with `actions/checkout`). Scanning never writes to disk.
+(for example with `actions/checkout`). Scanning only reads.
 
 ## Ask before a big job: `fit --need`
 
@@ -48,7 +48,7 @@ ENV PATH="/root/.local/bin:${PATH}"
 a gate before a large install or build.
 
 ```sh
-agentdisk fit --need 20 || { echo "not enough disk for this job"; exit 1; }
+agentdisk fit --need 20 --min-free-gb 2 || { echo "not enough disk for this job"; exit 1; }
 ```
 
 For a repository checkout, ask about worktrees too:
@@ -57,14 +57,14 @@ For a repository checkout, ask about worktrees too:
 agentdisk fit . --worktrees 5
 ```
 
-`fit --need 20` checks the free space on the drives that matter (the home drive and the drive with
-the working tree) against the configured `min_free_gb` limit, which defaults to 20 GB. Use
-`--free 30` or the flags shown in `agentdisk fit --help` to ask for a different amount.
+`fit` looks at the drive of the current folder (or of `--at <dir>`). It also keeps some space free:
+`min_free_gb` from the settings, 20 GB by default. So `fit --need 20` wants 40 GB free. Runners are
+often smaller than that; choose the reserve yourself with `--min-free-gb`, as in the job below.
 `--json` gives the same answer as a machine-readable object.
 
 ## One complete CI job
 
-This GitHub Actions job installs agentdisk, checks that 20 GB are free before a large build, saves
+This GitHub Actions job installs agentdisk, checks that 20 GB fit before a large build, with 2 GB to spare, saves
 the scan as JSON for a dashboard step, and fails the job early when the disk does not fit.
 
 ```yaml
@@ -82,14 +82,12 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/laaielichter/Agentdisk/main/scripts/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Check that 20 GB are free
-        run: agentdisk fit --need 20
+      - name: Check that 20 GB fit
+        run: agentdisk fit --need 20 --min-free-gb 2
 
       - name: Save a scan for the dashboard
         if: always()
-        run: |
-          agentdisk config --init || true
-          agentdisk scan -p . --json > agentdisk-scan.json
+        run: agentdisk scan -p . --json > agentdisk-scan.json
 
       - uses: actions/upload-artifact@v4
         if: always()
