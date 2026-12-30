@@ -18,6 +18,8 @@ pub struct ScanOptions {
     pub max_depth: usize,
     /// Measure agent data dirs from adapters.
     pub agents: bool,
+    /// Adapter ids to scan. Empty means all agents.
+    pub agent_ids: Vec<String>,
 }
 
 impl Default for ScanOptions {
@@ -28,6 +30,7 @@ impl Default for ScanOptions {
             threads: size::default_threads(),
             max_depth: 6,
             agents: true,
+            agent_ids: Vec::new(),
         }
     }
 }
@@ -99,6 +102,35 @@ pub fn load_adapters(extra: &[PathBuf]) -> (Vec<Adapter>, Vec<String>) {
     adapters::load(&refs)
 }
 
+/// Check that every requested adapter id exists. The CLI and MCP call this
+/// before scanning so a typo fails with exit code 2 and the known ids.
+pub fn validate_agent_ids(ids: &[String], adapter_dirs: &[PathBuf]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let (adapters, _) = load_adapters(adapter_dirs);
+    let mut known: Vec<String> = adapters.iter().map(|a| a.id.clone()).collect();
+    known.sort();
+    known.dedup();
+    let unknown: Vec<&str> = ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !known.iter().any(|k| k == id))
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let known_list = if known.is_empty() {
+        "(none)".to_string()
+    } else {
+        known.join(", ")
+    };
+    Err(format!(
+        "unknown agent '{}'. Known agents: {known_list}",
+        unknown.join("', '")
+    ))
+}
+
 /// Which agent made this worktree, judged by its path.
 pub fn agent_for_path(adapters: &[Adapter], p: &Path) -> String {
     let s = slashed(p);
@@ -143,9 +175,12 @@ pub fn run(opts: &ScanOptions) -> Report {
         ..Default::default()
     };
 
+    let selected: HashSet<&str> = opts.agent_ids.iter().map(String::as_str).collect();
+    let keep_agent = |id: &str| selected.is_empty() || selected.contains(id);
+
     // 1. Agent data folders.
     let mut adapter_worktree_dirs: Vec<PathBuf> = Vec::new();
-    for a in &adapters {
+    for a in adapters.iter().filter(|a| keep_agent(&a.id)) {
         for e in a.paths.iter().filter(|e| e.applies_here()) {
             match e.kind {
                 Kind::Worktree => adapter_worktree_dirs.extend(e.worktree_dirs()),
@@ -223,12 +258,18 @@ pub fn run(opts: &ScanOptions) -> Report {
     }
     let mut seen_repo = HashSet::new();
     let mut seen_wt: HashSet<String> = HashSet::new();
+    let mut excluded_wt: Vec<String> = Vec::new();
     for repo in repo_roots {
         if !seen_repo.insert(key(&repo)) {
             continue;
         }
         for w in git::worktrees(&repo) {
             if w.is_main || w.bare || !seen_wt.insert(key(&w.path)) {
+                continue;
+            }
+            let agent = agent_for_path(&adapters, &w.path);
+            if !keep_agent(&agent) {
+                excluded_wt.push(key(&w.path));
                 continue;
             }
             let exists = w.path.exists();
@@ -238,7 +279,7 @@ pub fn run(opts: &ScanOptions) -> Report {
                 Totals::default()
             };
             report.worktrees.push(WorktreeItem {
-                agent: agent_for_path(&adapters, &w.path),
+                agent,
                 dirty: if exists {
                     git::dirty_files(&w.path).map(|d| d.len())
                 } else {
@@ -260,8 +301,13 @@ pub fn run(opts: &ScanOptions) -> Report {
         if !seen_wt.insert(key(&o)) {
             continue;
         }
+        let agent = agent_for_path(&adapters, &o);
+        if !keep_agent(&agent) {
+            excluded_wt.push(key(&o));
+            continue;
+        }
         report.worktrees.push(WorktreeItem {
-            agent: agent_for_path(&adapters, &o),
+            agent,
             totals: size::measure(&o, opts.threads).unwrap_or_default(),
             lockfile: lockfile(&o),
             path: o,
@@ -288,6 +334,12 @@ pub fn run(opts: &ScanOptions) -> Report {
     for e in scan.eco {
         let k = key(&e.path);
         if !seen_eco.insert(k.clone()) {
+            continue;
+        }
+        if excluded_wt
+            .iter()
+            .any(|wk| k.starts_with(&format!("{wk}/")))
+        {
             continue;
         }
         let worktree = wt_keys

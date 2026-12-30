@@ -12,6 +12,7 @@ Read object fields by name and allow additional fields. Version 1 of each object
 
 `tool` and `version` identify the binary. `generated` is the report time. Each row below contains a `totals` object with the measurement fields described under `size`.
 
+- With `--agent <id>` (repeatable; MCP: `agent`) only the chosen adapters are measured and listed in `agents` and `worktrees`, and `summary` counts only them. `build_folders` skips folders inside worktrees of other agents. The object shape is unchanged. An unknown id exits 2 in the CLI and lists the known ids; the MCP tool returns an error with the same message.
 - `agents` lists adapter IDs, agent names, descriptions (`what`), paths, data classes, whether the path is documented or nested, and an optional note.
 - `worktrees` lists paths, repository and agent, Git HEAD and branch, locked/prunable/orphan status, the dirty-file count and the detected lockfile. Git details can be null.
 - `build_folders` lists the path, folder name, ecosystem, project root, enclosing worktree if any, and rebuild instructions.
