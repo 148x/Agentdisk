@@ -2137,6 +2137,68 @@ fn adapters_found_lists_only_agents_present() {
 }
 
 #[test]
+fn check_mentions_ready_quarantine_in_text_json_and_quiet() {
+    let h = tmp("check-quarantine");
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let write_plan = |plan: &str, moved_at: u64, bytes: u64| {
+        let qdir = h.join("agentdisk").join("quarantine").join(plan);
+        let item = qdir.join("item");
+        fs::create_dir_all(&item).unwrap();
+        let path = item.display().to_string().replace('\\', "/");
+        let journal = format!(
+            "[{{\"original\":\"C:/x/item\",\"quarantine\":\"{path}\",\"kind\":\"build-folder\",\"bytes\":{bytes},\"moved_at\":{moved_at},\"state\":\"quarantined\"}}]"
+        );
+        fs::write(qdir.join("journal.json"), journal).unwrap();
+    };
+
+    let (code, out, err) = run(&h, &["check", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert_eq!(
+        v.get("quarantine_ready_bytes").and_then(|x| x.as_u64()),
+        Some(0),
+        "{out}"
+    );
+    let (_, out, _) = run(&h, &["check"]);
+    assert!(!out.contains("Quarantine holds"), "{out}");
+
+    // A young quarantine does not count as ready.
+    write_plan("20260102-young", now - 60, 500);
+    let (_, out, _) = run(&h, &["check", "--json"]);
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert_eq!(
+        v.get("quarantine_ready_bytes").and_then(|x| x.as_u64()),
+        Some(0),
+        "{out}"
+    );
+
+    // Items older than 7 days are reported in JSON, text and --quiet.
+    write_plan("20260101-old", now - 8 * 86_400, 1000);
+    let (code, out, err) = run(&h, &["check", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert_eq!(
+        v.get("quarantine_ready_bytes").and_then(|x| x.as_u64()),
+        Some(1000),
+        "{out}"
+    );
+    let warnings = v.get("warnings").unwrap().as_arr().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("Quarantine holds")),
+        "{out}"
+    );
+    let (_, out, _) = run(&h, &["check", "--quiet"]);
+    assert!(out.contains("Quarantine holds"), "{out}");
+    assert!(out.contains("purge"), "{out}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn adapters_and_check() {
     let h = tmp("adapters");
     let (code, out, _) = run(&h, &["adapters"]);

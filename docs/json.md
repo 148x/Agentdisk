@@ -31,10 +31,10 @@ The existing top-level array is preserved. Each suggestion carries its own versi
 ## `check`
 
 ```json
-{"schema_version":1,"free_bytes":1073741824,"total_bytes":2147483648,"other_drives":[],"agent_worktrees":{"Example tool":2},"warnings":[]}
+{"schema_version":1,"free_bytes":1073741824,"total_bytes":2147483648,"quarantine_ready_bytes":0,"other_drives":[],"agent_worktrees":{"Example tool":2},"warnings":[]}
 ```
 
-`free_bytes` and `total_bytes` describe the home volume. `other_drives` lists `path`, `free_bytes` and `total_bytes` for the drive of the current folder (or `--path`) when that is another one. `agent_worktrees` maps each detected agent name to its worktree count. `warnings` contains messages about thresholds that were exceeded.
+`free_bytes` and `total_bytes` describe the home volume. `quarantine_ready_bytes` is the size of quarantined items older than 7 days, ready for `purge`; when it is greater than zero a warning mentions it too. `other_drives` lists `path`, `free_bytes` and `total_bytes` for the drive of the current folder (or `--path`) when that is another one. `agent_worktrees` maps each detected agent name to its worktree count. `warnings` contains messages about thresholds that were exceeded.
 
 ## `fit`
 
