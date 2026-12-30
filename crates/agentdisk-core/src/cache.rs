@@ -54,18 +54,18 @@ fn root_stamp(meta: &fs::Metadata) -> u64 {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let mut text = nanos.to_string();
+    let text = nanos.to_string();
     #[cfg(unix)]
-    {
+    let text = {
         use std::os::unix::fs::MetadataExt;
-        text.push_str(&format!(
-            "|{}:{}:{}:{}",
+        format!(
+            "{text}|{}:{}:{}:{}",
             meta.dev(),
             meta.ino(),
             meta.ctime(),
             meta.ctime_nsec()
-        ));
-    }
+        )
+    };
     util::fnv64(text.as_bytes())
 }
 
