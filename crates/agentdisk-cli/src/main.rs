@@ -1,5 +1,7 @@
 //! agentdisk command line.
 
+mod completions;
+
 use agentdisk_core::cleanup::{self, PlanOptions};
 use agentdisk_core::json::Value;
 use agentdisk_core::paths::display;
@@ -86,6 +88,7 @@ CLEAN UP (always reversible first):
 OTHER:
     mcp         Run as an MCP server on stdio (read-only tools + plan)
     config      Show config path (--init writes an example)
+    completions Print a shell completion script (bash, zsh, fish, powershell)
 
 COMMON OPTIONS:
     -p, --projects <dir>   Folder with repositories (repeatable; or set in config)
@@ -958,6 +961,26 @@ fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_completions(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(rest, &[], &["help"])?;
+    if a.has("help") {
+        outln!(
+            "agentdisk completions <bash|zsh|fish|powershell>\n\nPrint a shell completion script. Load it from your shell's startup file,\nfor example: source <(agentdisk completions bash)"
+        )?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if a.pos.len() != 1 {
+        return Err("usage: agentdisk completions <bash|zsh|fish|powershell>"
+            .to_string()
+            .into());
+    }
+    let shell = &a.pos[0];
+    let script = completions::script(shell)
+        .ok_or_else(|| format!("unknown shell '{shell}': use bash, zsh, fish or powershell"))?;
+    out!("{script}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run(args: &[String]) -> Result<ExitCode, CliError> {
     let Some(cmd) = args.first() else {
         outln!("{HELP}")?;
@@ -1004,6 +1027,7 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
         "check" => cmd_check(rest),
         "adapters" => cmd_adapters(rest),
         "config" => cmd_config(rest),
+        "completions" => cmd_completions(rest),
         "mcp" => {
             let a = parse(rest, &[], &[])?;
             if a.has("help") {

@@ -275,6 +275,60 @@ fn subcommand_help_explains_each_command() {
 }
 
 #[test]
+fn completions_cover_commands_and_reject_unknown_shells() {
+    let h = tmp("completions");
+    let (code, out, err) = run(&h, &["completions", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("agentdisk completions <bash|zsh|fish|powershell>"));
+
+    for (shell, marker) in [
+        ("bash", "complete -F _agentdisk agentdisk"),
+        ("zsh", "#compdef agentdisk"),
+        ("fish", "complete -c agentdisk"),
+        ("powershell", "Register-ArgumentCompleter"),
+    ] {
+        let (code, out, err) = run(&h, &["completions", shell]);
+        assert_eq!(code, 0, "{shell}: {err}");
+        assert!(out.contains(marker), "{shell}: missing {marker}");
+        for command in [
+            "scan",
+            "size",
+            "explain",
+            "advise",
+            "fit",
+            "check",
+            "adapters",
+            "plan",
+            "plans",
+            "quarantine",
+            "apply",
+            "restore",
+            "purge",
+            "compact",
+            "mcp",
+            "config",
+            "completions",
+        ] {
+            assert!(out.contains(command), "{shell}: missing {command}");
+        }
+        assert!(out.contains("free"), "{shell}: missing free option");
+        assert!(out.contains("depth"), "{shell}: missing depth option");
+    }
+
+    let (code, out, err) = run(&h, &["completions"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("usage: agentdisk completions"), "{err}");
+
+    let (code, out, err) = run(&h, &["completions", "tcsh"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("unknown shell 'tcsh'"), "{err}");
+
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn redirected_scan_and_plan_show_full_paths() {
     let h = tmp("full-paths");
     let project = h.join("prefix-that-must-remain-in-the-table-for-a-long-project-name");

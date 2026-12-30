@@ -143,6 +143,9 @@ In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works:
 
 Redirected and piped `scan` and `plan` tables show full paths. Use `--full-paths` to see the full paths in a terminal too.
 
+Shell completions for bash, zsh, fish and PowerShell: `agentdisk completions bash` prints a script; load it with `source <(agentdisk completions bash)` (or save the output in your shell's completions folder).
+For zsh add `eval "$(agentdisk completions zsh)"` to `~/.zshrc`, for fish `agentdisk completions fish | source`, and in PowerShell run `agentdisk completions powershell | Out-String | Invoke-Expression`.
+
 Every read command has `--json`. See the [JSON formats and examples](docs/json.md).
 Save your projects folder once with `agentdisk config --init`.
 The fast `check` also uses configured adapter folders and the `min_free_gb` and
