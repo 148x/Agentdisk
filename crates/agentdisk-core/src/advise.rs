@@ -205,6 +205,11 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "JetBrains caches",
+            cache_dir("JetBrains", "JetBrains", "JetBrains"),
+            "delete old IDE version folders; for the current IDE use File > Invalidate Caches",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
