@@ -1,0 +1,32 @@
+id = "emdash"
+name = "Emdash"
+vendor = "Emdash"
+docs = ["https://github.com/generalaction/emdash", "https://emdash.sh"]
+policy = "Worktrees stay until you delete the workspace. The app profile holds the SQLite database, logs and app state."
+processes = ["Emdash", "Emdash.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "worktrees"
+path = "{home}/emdash/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/emdash/worktrees/"
+documented = true
+note = "Git worktrees for tasks."
+
+[[path]]
+id = "worktrees-legacy"
+path = "{home}/emdash-worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/emdash-worktrees/"
+documented = true
+note = "Older worktree root, used when the project contains ~/emdash/worktrees."
+
+[[path]]
+id = "data"
+path = "{env:EMDASH_USER_DATA_DIR|appdata/emdash}"
+class = "user-data"
+documented = true
+note = "SQLite database, logs, mementos and app state."
