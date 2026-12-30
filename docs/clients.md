@@ -61,3 +61,13 @@ The JSON shape is the same as the Cursor example.
 
 Point it at `AGENTS.md` in this repo, or let it call the CLI with `--json`.
 `agentdisk fit <repo> --worktrees N` answers with its exit code: 0 it fits, 1 it does not.
+
+## Stop a CI job before the disk fills up
+
+`agentdisk check` exits 0 by default so it is safe in hooks. Add `--strict` in a CI job to fail the build when space is low or agent worktrees pile up:
+
+```sh
+agentdisk check --strict --min-free-gb 10 --max-worktrees 20
+```
+
+It prints the same warnings as without `--strict` and exits 1 when there is one, 0 when there is none, and 2 for wrong use. It also works with `--json` and `--quiet`.
