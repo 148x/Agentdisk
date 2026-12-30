@@ -121,6 +121,9 @@ cargo install --locked --path crates/agentdisk-cli
 
 In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works: `agentdisk --version`
 
+On a build server, in a container or on a CI runner, see [docs/servers.md](docs/servers.md) for install
+steps, a complete job example and how to gate a job with `agentdisk fit --need 20`.
+
 ## Commands
 
 | Command | What it does | Changes disk? |
