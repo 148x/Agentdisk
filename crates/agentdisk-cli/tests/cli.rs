@@ -3008,3 +3008,71 @@ fn cmake_build_folders_need_a_cache_file_inside() {
     );
     fs::remove_dir_all(h).unwrap();
 }
+
+#[test]
+fn explain_recognizes_cabal_and_stack_caches() {
+    let h = tmp("haskell-caches");
+    let default_cabal = if cfg!(windows) {
+        h.join("AppData/Roaming/cabal/packages")
+    } else {
+        h.join(".cabal/packages")
+    };
+    let default_stack = if cfg!(windows) {
+        h.join("AppData/Roaming/stack/pantry")
+    } else {
+        h.join(".stack/pantry")
+    };
+    let custom_cabal = h.join("relocated/cabal");
+    let custom_stack = h.join("relocated/stack");
+    for (folder, name, hint, env_var, custom, relocated) in [
+        (
+            default_cabal,
+            "Cabal packages cache",
+            "cabal downloads packages again",
+            "CABAL_DIR",
+            &custom_cabal,
+            false,
+        ),
+        (
+            custom_cabal.join("packages"),
+            "Cabal packages cache",
+            "cabal downloads packages again",
+            "CABAL_DIR",
+            &custom_cabal,
+            true,
+        ),
+        (
+            default_stack,
+            "Stack downloads",
+            "stack purge",
+            "STACK_ROOT",
+            &custom_stack,
+            false,
+        ),
+        (
+            custom_stack.join("pantry"),
+            "Stack downloads",
+            "stack purge",
+            "STACK_ROOT",
+            &custom_stack,
+            true,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        cmd.env_remove("CABAL_DIR").env_remove("STACK_ROOT");
+        if relocated {
+            cmd.env(env_var, custom);
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}

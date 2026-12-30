@@ -205,6 +205,32 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Cabal packages cache",
+            env("CABAL_DIR")
+                .unwrap_or_else(|| {
+                    if cfg!(windows) {
+                        paths::appdata().join("cabal")
+                    } else {
+                        h.join(".cabal")
+                    }
+                })
+                .join("packages"),
+            "delete the folder; cabal downloads packages again (cabal store gc cleans the store)",
+        ),
+        cache(
+            "Stack downloads",
+            env("STACK_ROOT")
+                .unwrap_or_else(|| {
+                    if cfg!(windows) {
+                        paths::appdata().join("stack")
+                    } else {
+                        h.join(".stack")
+                    }
+                })
+                .join("pantry"),
+            "stack purge",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
