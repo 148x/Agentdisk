@@ -7,18 +7,28 @@ Read object fields by name and allow additional fields. Version 1 of each object
 ## `scan`
 
 ```json
-{"schema_version":1,"tool":"agentdisk","version":"0.3.1","generated":1700000000,"agents":[],"worktrees":[],"build_folders":[],"summary":{"agent_user_data_bytes":0,"agent_regenerable_bytes":0,"agent_other_bytes":0,"worktree_bytes":0,"worktree_reclaimable_bytes":0,"project_build_bytes":0,"project_build_reclaimable_bytes":0,"free_bytes":null,"total_bytes":null},"policies":{},"warnings":[]}
+{"schema_version":1,"tool":"agentdisk","version":"0.3.1","generated":1700000000,"agents":[],"worktrees":[],"build_folders":[],"summary":{"agent_user_data_bytes":0,"agent_regenerable_bytes":0,"agent_other_bytes":0,"worktree_bytes":0,"worktree_reclaimable_bytes":0,"project_build_bytes":0,"project_build_reclaimable_bytes":0,"free_bytes":null,"total_bytes":null},"policies":{},"warnings":[],"skipped_folders":0}
 ```
 
 `tool` and `version` identify the binary. `generated` is the report time. Each row below contains a `totals` object with the measurement fields described under `size`.
 
+- With `--agent <id>` (repeatable; MCP: `agent`) only the chosen adapters are measured and listed in `agents` and `worktrees`, and `summary` counts only them. `build_folders` skips folders inside worktrees of other agents. The object shape is unchanged. An unknown id exits 2 in the CLI and lists the known ids; the MCP tool returns an error with the same message.
 - `agents` lists adapter IDs, agent names, descriptions (`what`), paths, data classes, whether the path is documented or nested, and an optional note.
-- `worktrees` lists paths, repository and agent, Git HEAD and branch, locked/prunable/orphan status, the dirty-file count and the detected lockfile. Git details can be null.
+- `worktrees` lists paths, repository and agent, Git HEAD and branch, locked/prunable/orphan status, the dirty-file count and the detected lockfile. Git details can be null. Jujutsu (jj) workspaces appear here too with `"jj": true`, their shared repository in `repo`, and null Git fields; they are never planned for cleanup.
 - `build_folders` lists the path, folder name, ecosystem, project root, enclosing worktree if any, and rebuild instructions.
 - `summary` reports allocated agent data by class, allocated and reclaimable worktree and project build bytes, and free and total disk space. Project build totals exclude folders already counted in worktrees.
 - `policies` maps adapter IDs to policy descriptions. `warnings` lists problems encountered during the scan.
+- `skipped_folders` counts folders not entered or measured because of `skip` in `config.toml`. The text report prints the same count in one line when it is not zero.
 - `omitted` is only there with `--top` or `--min-mb` (MCP: `limit`, `min_mb`): for `agents`, `worktrees` and `build_folders`, the `count` and `allocated_bytes` of the rows left out. `summary` always counts everything.
 - `changes` is only there with `--compare`: `since` (time of the earlier scan), `summary` with `before_bytes`, `after_bytes` and `delta_bytes` per total, and the ten biggest changed `items` with `kind`, `label`, `path`, `status` (`new`, `gone`, `grown` or `shrunk`) and `bytes`.
+
+## `history`
+
+```json
+{"schema_version":1,"by":"week","periods":[{"period":"2026-12-28","total_bytes":1024,"delta_bytes":null,"agents":{"claude":512}}]}
+```
+
+`history` reads the file written by `agentdisk scan --save`. Each period is the latest saved scan in that week (`--by week`, the period is its Monday) or month (`--by month`, `YYYY-MM`). `total_bytes` counts agent data, worktrees and build folders; `agents` holds only the allocated agent data per adapter and contains no paths. `delta_bytes` is the change to the previous period, or `null` for the first one. Without `--save`, no file is written. A damaged line in the file is skipped and reported as a warning on stderr.
 
 ## `advise`
 
@@ -31,10 +41,10 @@ The existing top-level array is preserved. Each suggestion carries its own versi
 ## `check`
 
 ```json
-{"schema_version":1,"free_bytes":1073741824,"total_bytes":2147483648,"other_drives":[],"agent_worktrees":{"Example tool":2},"warnings":[]}
+{"schema_version":1,"free_bytes":1073741824,"total_bytes":2147483648,"quarantine_ready_bytes":0,"other_drives":[],"agent_worktrees":{"Example tool":2},"warnings":[]}
 ```
 
-`free_bytes` and `total_bytes` describe the home volume. `other_drives` lists `path`, `free_bytes` and `total_bytes` for the drive of the current folder (or `--path`) when that is another one. `agent_worktrees` maps each detected agent name to its worktree count. `warnings` contains messages about thresholds that were exceeded.
+`free_bytes` and `total_bytes` describe the home volume. `quarantine_ready_bytes` is the size of quarantined items older than 7 days, ready for `purge`; when it is greater than zero a warning mentions it too. `other_drives` lists `path`, `free_bytes` and `total_bytes` for the drive of the current folder (or `--path`) when that is another one. `agent_worktrees` maps each detected agent name to its worktree count. `warnings` contains messages about thresholds that were exceeded.
 
 ## `fit`
 
@@ -88,4 +98,4 @@ With `--free` (MCP: `free_gb`) there is a `goal` too: the `bytes` asked for, `at
 [{"schema_version":1,"id":"example","name":"Example tool","vendor":"Example project","verified":null,"paths":[{"id":"logs","template":"{home}/.example/logs","class":"regenerable","documented":true,"found":false}]}]
 ```
 
-To preserve existing array readers, each adapter record carries its version. `id` identifies the adapter, `name` is its display name, `vendor` identifies its publisher, and `verified` is optional verification metadata. Each entry in `paths` gives the path ID, expansion template, data class, whether the path is documented and whether it was found locally.
+To preserve existing array readers, each adapter record carries its version. `id` identifies the adapter, `name` is its display name, `vendor` identifies its publisher, and `verified` is optional verification metadata. Each entry in `paths` gives the path ID, expansion template, data class, whether the path is documented and whether it was found locally. With `--found`, the array lists only adapters with at least one path found locally; when none are found it prints `[]`.

@@ -8,6 +8,7 @@
 //! min_free_gb = 20
 //! max_worktrees = 20
 //! adapters = ["C:/Users/me/agentdisk-adapters"]
+//! skip = ["{home}/Archive"]
 //! ```
 
 use crate::adapters::{parse_toml, TVal};
@@ -19,6 +20,7 @@ use std::{fs, io};
 pub struct Config {
     pub projects: Vec<PathBuf>,
     pub keep: Vec<String>,
+    pub skip: Vec<String>,
     pub worktree_days: u64,
     pub build_days: u64,
     pub max_depth: usize,
@@ -35,6 +37,7 @@ impl Default for Config {
         Config {
             projects: Vec::new(),
             keep: Vec::new(),
+            skip: Vec::new(),
             worktree_days: 7,
             build_days: 14,
             max_depth: 6,
@@ -120,6 +123,20 @@ fn path_names(path: &Path) -> io::Result<PathNames> {
 }
 
 impl Config {
+    /// Expand `skip` templates to existing folders. Missing matches are ignored.
+    pub fn skip_paths(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for template in &self.skip {
+            if template.trim().is_empty() {
+                continue;
+            }
+            for path in paths::expand_keep(template).unwrap_or_default() {
+                out.push(path);
+            }
+        }
+        out
+    }
+
     pub(crate) fn keep_paths(&self) -> KeepPaths {
         if let Some(error) = &self.keep_error {
             return KeepPaths(Err(error.clone()));
@@ -213,7 +230,7 @@ fn parse_config(text: &str) -> Config {
             for (k, v) in &doc.top {
                 let warning_count = c.warnings.len();
                 match k.as_str() {
-                    "projects" | "adapters" | "keep" => {
+                    "projects" | "adapters" | "keep" | "skip" => {
                         let folders: Option<Vec<&str>> = match v {
                             TVal::Str(folder) => Some(vec![folder.as_str()]),
                             TVal::Arr(values) => {
@@ -234,6 +251,7 @@ fn parse_config(text: &str) -> Config {
                         };
                         match folders {
                             Some(folders) if k == "keep" => c.keep = folders.into_iter().map(str::to_string).collect(),
+                            Some(folders) if k == "skip" => c.skip = folders.into_iter().map(str::to_string).collect(),
                             Some(folders) if k == "projects" => c.projects = folders.into_iter().map(PathBuf::from).collect(),
                             Some(folders) => c.adapters = folders.into_iter().map(PathBuf::from).collect(),
                             None => c.warnings.push(format!("config.toml: {k} must be a list of folders, like [\"path/to/folder\"]")),
@@ -295,11 +313,291 @@ fn number(value: &TVal, key: &str, warnings: &mut Vec<String>) -> Option<u64> {
     number
 }
 
+/// Keys that `agentdisk config set` accepts.
+pub const SETTABLE_KEYS: &[&str] = &[
+    "projects",
+    "keep",
+    "skip",
+    "worktree_days",
+    "build_days",
+    "max_depth",
+    "min_free_gb",
+    "max_worktrees",
+    "adapters",
+];
+
+fn strip_comment_code(line: &str) -> &str {
+    let mut quote = None;
+    let mut escaped = false;
+    for (i, ch) in line.char_indices() {
+        match quote {
+            Some(q) => {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' && q == '"' {
+                    escaped = true;
+                } else if ch == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                } else if ch == '#' {
+                    return &line[..i];
+                }
+            }
+        }
+    }
+    line
+}
+
+fn unquoted_eq(line: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (i, ch) in line.char_indices() {
+        match quote {
+            Some(q) => {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' && q == '"' {
+                    escaped = true;
+                } else if ch == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                } else if ch == '=' {
+                    return Some(i);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn bracket_delta(line: &str) -> i32 {
+    let mut delta = 0;
+    let mut quote = None;
+    let mut escaped = false;
+    for ch in line.chars() {
+        match quote {
+            Some(q) => {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' && q == '"' {
+                    escaped = true;
+                } else if ch == q {
+                    quote = None;
+                }
+            }
+            None => match ch {
+                '"' | '\'' => quote = Some(ch),
+                '[' => delta += 1,
+                ']' => delta -= 1,
+                _ => {}
+            },
+        }
+    }
+    delta
+}
+
+fn split_ending(chunk: &str) -> (&str, &str) {
+    if let Some(body) = chunk.strip_suffix("\r\n") {
+        (body, "\r\n")
+    } else if let Some(body) = chunk.strip_suffix('\n') {
+        (body, "\n")
+    } else {
+        (chunk, "")
+    }
+}
+
+fn validate_set(key: &str, value: &str) -> Result<(), String> {
+    if !SETTABLE_KEYS.contains(&key) {
+        return Err(format!(
+            "unknown config key '{key}'. Valid keys: {}",
+            SETTABLE_KEYS.join(", ")
+        ));
+    }
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(format!("{key} needs a value"));
+    }
+    if value.contains(['\n', '\r']) {
+        return Err(format!("{key} value must be on one line"));
+    }
+    let cfg = parse_config(&format!("{key} = {value}\n"));
+    if let Some(warning) = cfg.warnings.first() {
+        return Err(warning.clone());
+    }
+    let doc = parse_toml(&format!("{key} = {value}\n"))
+        .map_err(|e| format!("invalid value for {key}: {e}"))?;
+    match doc.top_get(key) {
+        Some(TVal::Arr(items))
+            if matches!(key, "projects" | "keep" | "skip" | "adapters")
+                && items.iter().all(|v| v.as_str().is_some()) => {}
+        Some(TVal::Str(_)) if matches!(key, "projects" | "keep" | "skip" | "adapters") => {}
+        Some(TVal::Int(_)) if !matches!(key, "projects" | "keep" | "skip" | "adapters") => {}
+        _ => return Err(format!("invalid value for {key}: {value}")),
+    }
+    Ok(())
+}
+
+/// Set one key in `text`, keeping every other line as it was.
+fn set_in_text(text: &str, key: &str, value: &str) -> Result<String, String> {
+    validate_set(key, value)?;
+    let value = value.trim();
+    let (bom, rest) = match text.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", text),
+    };
+    let eol = if rest.contains("\r\n") { "\r\n" } else { "\n" };
+    let chunks: Vec<&str> = rest.split_inclusive('\n').collect();
+    let mut depth = 0;
+    let mut target = None;
+    let mut insert_at = None;
+    let mut target_multiline = false;
+    for (i, chunk) in chunks.iter().enumerate() {
+        let (body, _) = split_ending(chunk);
+        let code = strip_comment_code(body);
+        let trimmed = code.trim();
+        if depth == 0 {
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                if insert_at.is_none() {
+                    insert_at = Some(i);
+                }
+                break;
+            }
+            if let Some(eq) = unquoted_eq(code) {
+                if code[..eq].trim() == key {
+                    target = Some((i, eq));
+                    target_multiline = bracket_delta(&code[eq + 1..]) != 0;
+                    break;
+                }
+            }
+        }
+        depth += bracket_delta(code);
+    }
+
+    let new_line = format!("{key} = {value}");
+    let result = if let Some((i, eq)) = target {
+        if target_multiline {
+            return Err(format!(
+                "cannot change {key} automatically because it spans several lines; edit {} by hand",
+                paths::display(&path())
+            ));
+        }
+        let (body, ending) = split_ending(chunks[i]);
+        let code = strip_comment_code(body);
+        let after_eq = &body[eq + 1..];
+        let spaces_len = after_eq
+            .find(|c: char| !matches!(c, ' ' | '\t'))
+            .unwrap_or(after_eq.len());
+        let spacing = &after_eq[..spaces_len];
+        let value_start = eq + 1 + spaces_len;
+        let value_end = code.trim_end().len().max(value_start);
+        let mut updated = String::new();
+        updated.push_str(&body[..eq + 1]);
+        if spacing.is_empty() && value_start == value_end && !value.is_empty() {
+            updated.push(' ');
+        } else {
+            updated.push_str(spacing);
+        }
+        updated.push_str(value);
+        updated.push_str(&body[value_end..]);
+        let mut out = String::new();
+        for (j, chunk) in chunks.iter().enumerate() {
+            if j == i {
+                out.push_str(&updated);
+                out.push_str(ending);
+            } else {
+                out.push_str(chunk);
+            }
+        }
+        out
+    } else {
+        let at = insert_at.unwrap_or(chunks.len());
+        let mut out = String::new();
+        if at == chunks.len() {
+            out.push_str(rest);
+            if !rest.is_empty() && !rest.ends_with('\n') {
+                out.push_str(eol);
+            }
+            out.push_str(&new_line);
+            out.push_str(eol);
+        } else {
+            for (j, chunk) in chunks.iter().enumerate() {
+                if j == at {
+                    out.push_str(&new_line);
+                    out.push_str(eol);
+                }
+                out.push_str(chunk);
+            }
+        }
+        out
+    };
+    Ok(format!("{bom}{result}"))
+}
+
+fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "cannot create config folder {}: {e}",
+                paths::display(parent)
+            )
+        })?;
+    }
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config.toml");
+    let tmp = path.with_file_name(format!(".{name}.tmp-{}", crate::util::new_id()));
+    fs::write(&tmp, content).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("cannot write {}: {e}", paths::display(&tmp))
+    })?;
+    if let Err(err) = fs::rename(&tmp, path) {
+        if cfg!(windows) && path.exists() {
+            let _ = fs::remove_file(path);
+            if fs::rename(&tmp, path).is_ok() {
+                return Ok(());
+            }
+        }
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("cannot replace {}: {err}", paths::display(path)));
+    }
+    Ok(())
+}
+
+/// Change one setting in `config.toml` and show the resulting value.
+pub fn set_value(key: &str, value: &str) -> Result<(), String> {
+    // The real file, so a config.toml that links to a dotfiles folder stays a link.
+    let path = paths::canon(&path());
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("cannot read {}: {e}", paths::display(&path))),
+    };
+    if !text.trim().is_empty() {
+        parse_toml(&text).map_err(|e| format!("{}: {e}", paths::display(&path)))?;
+    }
+    let updated = set_in_text(&text, key, value)?;
+    write_atomic(&path, &updated)
+}
+
 pub const EXAMPLE: &str = r#"# agentdisk config
 # Folders that hold your repositories (scanned for worktrees and build folders).
 projects = []
 # Folders to keep during cleanup. Templates such as "{home}/Projects/*/Library" are supported.
 keep = []
+# Folders scans pass by without entering or measuring.
+skip = []
 # Days without changes before something may be planned for cleanup.
 worktree_days = 7
 build_days = 14
@@ -495,5 +793,84 @@ max_worktrees = 2
         assert_eq!(cfg.warnings.len(), 1);
         assert!(cfg.warnings[0].starts_with("config.toml: line 1: "));
         assert_eq!(cfg.max_depth, 6);
+    }
+    #[test]
+    fn set_in_text_changes_only_the_selected_line() {
+        let text =
+            "# my settings\nunknown = true\nmin_free_gb = 20  # low space\nworktree_days = 3\n";
+        let updated = set_in_text(text, "min_free_gb", "50").unwrap();
+        assert_eq!(
+            updated,
+            "# my settings\nunknown = true\nmin_free_gb = 50  # low space\nworktree_days = 3\n"
+        );
+        assert_eq!(parse_config(&updated).min_free_gb, 50);
+    }
+
+    #[test]
+    fn set_in_text_adds_a_missing_or_commented_out_key() {
+        let commented = "# min_free_gb = 99\n# keep me\n";
+        let updated = set_in_text(commented, "min_free_gb", "50").unwrap();
+        assert_eq!(updated, "# min_free_gb = 99\n# keep me\nmin_free_gb = 50\n");
+        assert_eq!(parse_config(&updated).min_free_gb, 50);
+
+        let with_section = "worktree_days = 3\n[defaults]\nmin_free_gb = 5\n";
+        let updated = set_in_text(with_section, "min_free_gb", "50").unwrap();
+        assert_eq!(
+            updated,
+            "worktree_days = 3\nmin_free_gb = 50\n[defaults]\nmin_free_gb = 5\n"
+        );
+        assert_eq!(parse_config(&updated).min_free_gb, 50);
+    }
+
+    #[test]
+    fn set_in_text_refuses_unknown_keys_and_wrong_values() {
+        for (key, value) in [
+            ("nope", "1"),
+            ("min_free_gb", "-1"),
+            ("min_free_gb", "soon"),
+            ("min_free_gb", "\"50\""),
+            ("min_free_gb", "1.5"),
+            ("max_worktrees", "true"),
+            ("projects", "1"),
+            ("projects", "[1, 2]"),
+            ("min_free_gb", ""),
+            ("min_free_gb", "1\n2"),
+        ] {
+            assert!(
+                set_in_text("min_free_gb = 20\n", key, value).is_err(),
+                "{key} = {value:?} should be refused"
+            );
+        }
+        assert_eq!(
+            set_in_text("projects = []\n", "projects", "[\"a\", \"b\"]").unwrap(),
+            "projects = [\"a\", \"b\"]\n"
+        );
+    }
+
+    #[test]
+    fn skip_accepts_folder_lists_and_warns_on_wrong_values() {
+        let cfg = parse_config("skip = [\"/tmp/one\", \"/tmp/two\"]\n");
+        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+        assert_eq!(cfg.skip, vec!["/tmp/one", "/tmp/two"]);
+        let cfg = parse_config("skip = \"/tmp/one\"\n");
+        assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+        assert_eq!(cfg.skip, vec!["/tmp/one"]);
+        for value in ["1", "true"] {
+            let cfg = parse_config(&format!("skip = {value}"));
+            assert_eq!(cfg.warnings.len(), 1, "skip = {value}: {:?}", cfg.warnings);
+            assert!(
+                cfg.warnings[0].starts_with("config.toml: skip must be a list of folders"),
+                "{:?}",
+                cfg.warnings
+            );
+            assert!(cfg.skip.is_empty());
+        }
+        let cfg = parse_config("skip = [\"/tmp/one\", 2]\n");
+        assert_eq!(cfg.skip, vec!["/tmp/one"]);
+        assert!(
+            cfg.warnings[0].contains("ignored 1 entry that is not text"),
+            "{:?}",
+            cfg.warnings
+        );
     }
 }

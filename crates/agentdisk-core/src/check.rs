@@ -1,10 +1,11 @@
 //! `agentdisk check`: a fast health check for hooks (no deep scan).
 
 use crate::adapters::Kind;
+use crate::cleanup;
 use crate::json::Value;
 use crate::paths::{self, display};
 use crate::scan;
-use crate::size::human;
+use crate::size::{self, human};
 use crate::sys;
 use crate::util;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,8 @@ pub struct Health {
     /// The other drives that were asked about.
     pub other_drives: Vec<Drive>,
     pub worktrees: Vec<(String, usize)>,
+    /// Bytes in quarantine that are old enough for `purge`.
+    pub quarantine_ready: u64,
     pub warnings: Vec<String>,
 }
 
@@ -53,6 +56,22 @@ pub fn run(
     adapter_dirs: &[PathBuf],
     paths: &[PathBuf],
 ) -> Health {
+    run_with_min_free_bytes(
+        min_free_gb.saturating_mul(crate::fit::GIB),
+        max_worktrees,
+        adapter_dirs,
+        paths,
+    )
+}
+
+/// Same as [`run`], taking the minimum free space threshold directly in bytes
+/// (so fractional GiB thresholds such as `0.5` work without truncation).
+pub fn run_with_min_free_bytes(
+    min_free_bytes: u64,
+    max_worktrees: usize,
+    adapter_dirs: &[PathBuf],
+    paths: &[PathBuf],
+) -> Health {
     let (adapters, _) = scan::load_adapters(adapter_dirs);
     let disk = sys::disk_space(&paths::home());
     let mut per_agent = Vec::new();
@@ -69,13 +88,17 @@ pub fn run(
     }
     let mut warnings = Vec::new();
     if let Some((free, _)) = disk {
-        if let Some(warning) = low_space_warning(free, min_free_gb, None) {
+        if let Some(warning) = low_space_warning_bytes(free, min_free_bytes, None) {
             warnings.push(warning);
         }
     }
     let other_drives = other_drives(paths);
     for d in &other_drives {
-        warnings.extend(low_space_warning(d.free, min_free_gb, Some(&d.path)));
+        warnings.extend(low_space_warning_bytes(
+            d.free,
+            min_free_bytes,
+            Some(&d.path),
+        ));
     }
     let total: usize = per_agent.iter().map(|x| x.1).sum();
     if total > max_worktrees {
@@ -84,26 +107,40 @@ pub fn run(
             "{total} agent worktrees on disk. Run `{cmd} plan` to see which are safe to clean."
         ));
     }
+    let quarantine_ready = cleanup::ready_quarantine_bytes(size::now_secs(), 7);
+    if quarantine_ready > 0 {
+        let cmd = util::cmd();
+        warnings.push(format!(
+            "Quarantine holds {} that is ready to delete: {cmd} purge",
+            human(quarantine_ready)
+        ));
+    }
     Health {
         free: disk.map(|d| d.0),
         total: disk.map(|d| d.1),
         other_drives,
         worktrees: per_agent,
+        quarantine_ready,
         warnings,
     }
 }
 
-fn low_space_warning(free: u64, min_free_gb: u64, at: Option<&Path>) -> Option<String> {
+fn low_space_warning_bytes(free: u64, min_free_bytes: u64, at: Option<&Path>) -> Option<String> {
     let place = at
         .map(|p| format!(" at {}", display(p)))
         .unwrap_or_default();
     let cmd = util::cmd();
-    (free < min_free_gb.saturating_mul(1024 * 1024 * 1024)).then(|| {
+    (free < min_free_bytes).then(|| {
         format!(
             "Low disk space: {} free{place}. Run `{cmd} scan` to see what agents left behind.",
             human(free)
         )
     })
+}
+
+#[cfg(test)]
+fn low_space_warning(free: u64, min_free_gb: u64, at: Option<&Path>) -> Option<String> {
+    low_space_warning_bytes(free, min_free_gb.saturating_mul(crate::fit::GIB), at)
 }
 
 pub fn render(h: &Health) -> String {
@@ -127,6 +164,7 @@ pub fn to_json(h: &Health) -> Value {
         ("schema_version", 1u64.into()),
         ("free_bytes", h.free.into()),
         ("total_bytes", h.total.into()),
+        ("quarantine_ready_bytes", h.quarantine_ready.into()),
         (
             "other_drives",
             h.other_drives

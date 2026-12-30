@@ -52,7 +52,35 @@ args = ["mcp"]
 gemini extensions install https://github.com/laaielichter/agentdisk
 ```
 
-## Cline, Roo Code, Kilo Code, Windsurf, Kiro, Zed, Continue, OpenCode, Amp, and other clients
+## Cline — MCP settings file
+
+In VS Code, open Cline, click the **MCP Servers** icon at the top of the Cline panel, open the
+**Installed** tab, and click **Configure MCP Servers**. That opens `cline_mcp_settings.json`:
+
+- macOS: `~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`
+- Windows: `%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json`
+- Linux: `~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`
+
+Add the server:
+
+```json
+{
+  "mcpServers": {
+    "agentdisk": {
+      "command": "agentdisk",
+      "args": ["mcp"],
+      "disabled": false,
+      "autoApprove": []
+    }
+  }
+}
+```
+
+Save the file. The Cline **Installed** tab shows `agentdisk` as enabled; if it is red, check that
+`agentdisk --version` works in a terminal on your `PATH`. To see it work, ask Cline: "will 5 more
+worktrees fit in this repo?" and it calls `agentdisk_fit`.
+
+## Roo Code, Kilo Code, Windsurf, Kiro, Zed, Continue, OpenCode, Amp, and other clients
 
 Add an MCP server with command `agentdisk` and arguments `mcp` in the client's MCP settings.
 The JSON shape is the same as the Cursor example.
@@ -61,3 +89,13 @@ The JSON shape is the same as the Cursor example.
 
 Point it at `AGENTS.md` in this repo, or let it call the CLI with `--json`.
 `agentdisk fit <repo> --worktrees N` answers with its exit code: 0 it fits, 1 it does not.
+
+## Stop a CI job before the disk fills up
+
+`agentdisk check` exits 0 by default so it is safe in hooks. Add `--strict` in a CI job to fail the build when space is low or agent worktrees pile up:
+
+```sh
+agentdisk check --strict --min-free-gb 10 --max-worktrees 20
+```
+
+It prints the same warnings as without `--strict` and exits 1 when there is one, 0 when there is none, and 2 for wrong use. It also works with `--json` and `--quiet`.

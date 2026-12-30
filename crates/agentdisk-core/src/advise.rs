@@ -205,7 +205,129 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "ccache",
+            env("CCACHE_DIR").unwrap_or_else(|| cache_dir("ccache", "ccache", "ccache")),
+            "ccache --clear",
+        ),
+        cache(
+            "Conda packages cache",
+            env("CONDA_PKGS_DIRS")
+                // Conda separates several folders with a comma.
+                .and_then(|p| Some(PathBuf::from(p.to_str()?.split(',').next()?)))
+                .unwrap_or_else(|| h.join(".conda/pkgs")),
+            "conda clean --all",
+        ),
+        cache(
+            "Coursier cache",
+            env("COURSIER_CACHE")
+                .unwrap_or_else(|| cache_dir("Coursier/cache/v1", "Coursier/v1", "coursier/v1")),
+            "delete the folder; Coursier downloads artifacts again",
+        ),
+        cache(
+            "Ivy cache",
+            h.join(".ivy2/cache"),
+            "delete the folder; Ivy downloads dependencies again",
+        ),
+        cache(
+            "Hex packages cache",
+            env("HEX_HOME")
+                .unwrap_or_else(|| h.join(".hex"))
+                .join("packages"),
+            "delete the packages folder; Hex downloads packages again",
+        ),
+        cache(
+            "Mix archives",
+            env("MIX_HOME")
+                .unwrap_or_else(|| h.join(".mix"))
+                .join("archives"),
+            "mix archive (lists archives), then mix archive.uninstall <name> for old ones",
+        ),
+        cache(
+            "Cabal packages cache",
+            env("CABAL_DIR")
+                .unwrap_or_else(|| {
+                    if cfg!(windows) {
+                        paths::appdata().join("cabal")
+                    } else {
+                        h.join(".cabal")
+                    }
+                })
+                .join("packages"),
+            "delete the folder; cabal downloads packages again",
+        ),
+        cache(
+            "Stack downloads",
+            env("STACK_ROOT")
+                .unwrap_or_else(|| {
+                    if cfg!(windows) {
+                        paths::appdata().join("stack")
+                    } else {
+                        h.join(".stack")
+                    }
+                })
+                .join("pantry"),
+            "delete the folder; Stack downloads its package index again",
+        ),
+        cache(
+            "Zig global cache",
+            // Zig uses ~/.cache on macOS too.
+            env("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| paths::xdg_cache().join("zig")),
+            "delete the folder; Zig rebuilds its global cache by itself",
+        ),
+        cache(
+            "Vagrant boxes",
+            env("VAGRANT_HOME")
+                .unwrap_or_else(|| h.join(".vagrant.d"))
+                .join("boxes"),
+            "vagrant box prune",
+        ),
+        cache(
+            "Electron downloads",
+            env("electron_config_cache")
+                .or_else(|| env("ELECTRON_CACHE"))
+                .unwrap_or_else(|| cache_dir("electron/Cache", "electron", "electron")),
+            "delete the folder; the next build downloads Electron again",
+        ),
+        cache(
+            "electron-builder downloads",
+            env("ELECTRON_BUILDER_CACHE").unwrap_or_else(|| {
+                cache_dir(
+                    "electron-builder/Cache",
+                    "electron-builder",
+                    "electron-builder",
+                )
+            }),
+            "delete the folder; the next build downloads the tools again",
+        ),
+        cache(
+            "JetBrains caches",
+            cache_dir("JetBrains", "JetBrains", "JetBrains"),
+            "delete the folders of IDE versions you no longer use (they also hold its Local History); for the current IDE use File > Invalidate Caches",
+        ),
+        cache(
+            "Composer cache",
+            env("COMPOSER_CACHE_DIR")
+                .unwrap_or_else(|| cache_dir("Composer", "composer", "composer")),
+            "composer clear-cache",
+        ),
+        cache(
+            "Bundler cache",
+            env("BUNDLE_USER_CACHE").unwrap_or_else(|| {
+                env("BUNDLE_USER_HOME")
+                    .unwrap_or_else(|| h.join(".bundle"))
+                    .join("cache")
+            }),
+            "delete the folder; Bundler downloads what it needs again",
+        ),
     ];
+    if let Some(gem_home) = env("GEM_HOME") {
+        all.push(cache(
+            "RubyGems cache",
+            gem_home.join("cache"),
+            "gem cleanup",
+        ));
+    }
     if !cfg!(windows) {
         all.push(cache(
             "Homebrew downloads",

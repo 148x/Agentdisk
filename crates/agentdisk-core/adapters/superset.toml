@@ -1,0 +1,69 @@
+id = "superset"
+name = "Superset"
+vendor = "Paradev"
+docs = ["https://github.com/superset-sh/superset"]
+policy = "Workspaces and session repos stay under ~/.paradev until you delete them in the app. The older ~/.superset folder is renamed to ~/.paradev and kept as a symlink."
+processes = ["Superset", "Superset.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "worktrees"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/worktrees/*"
+kind = "worktree"
+class = "user-data"
+marker = "/.paradev/worktrees/"
+documented = true
+note = "Git worktrees for workspaces."
+
+[[path]]
+id = "sessions"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/sessions"
+class = "user-data"
+documented = true
+note = "Standalone git repos for project-less session workspaces."
+
+[[path]]
+id = "agents"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/agents"
+class = "download"
+documented = true
+note = "Managed agent binaries (for example codex)."
+
+[[path]]
+id = "tools"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/tools"
+class = "download"
+documented = true
+note = "Tools the app installs for you (gh)."
+
+[[path]]
+id = "bin"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/bin"
+class = "regenerable"
+documented = true
+note = "Wrapper scripts the app puts on PATH."
+
+[[path]]
+id = "plugins"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/plugins"
+class = "protected"
+documented = true
+note = "Installed plugins and their cache."
+
+[[path]]
+id = "hooks"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/hooks"
+class = "protected"
+documented = true
+
+[[path]]
+id = "bash"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/bash"
+class = "protected"
+documented = true
+
+[[path]]
+id = "zsh"
+path = "{env:SUPERSET_HOME_DIR|home/.paradev}/zsh"
+class = "protected"
+documented = true

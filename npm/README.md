@@ -1,6 +1,6 @@
 # agentdisk
 
-**Disk cleanup for AI coding agents, with undo.** See what Claude Code, Cursor, Codex and 31 more agents and
+**Disk cleanup for AI coding agents, with undo.** See what Claude Code, Cursor, Codex and 40 more agents and
 tools left on your disk, check if the next git worktrees still fit, and get your space back without losing work.
 A command line tool and an MCP server for Windows, macOS and Linux.
 

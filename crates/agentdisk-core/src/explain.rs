@@ -6,6 +6,7 @@ use crate::advise;
 use crate::cleanup;
 use crate::config;
 use crate::git;
+use crate::jj;
 use crate::json::Value;
 use crate::paths::{self, canon, display};
 use crate::projects;
@@ -51,6 +52,7 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", display(path)))?;
     let cfg = config::load();
     let kept = cfg.keep_paths();
+    let skips = projects::SkipList::new(&cfg.skip_paths());
     if meta.file_type().is_symlink() {
         return Ok(Explanation {
             path: path.to_path_buf(),
@@ -205,6 +207,7 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
                         locked: w.locked,
                         prunable: w.prunable,
                         orphan: false,
+                        jj: false,
                         lockfile: None,
                         totals,
                     };
@@ -220,6 +223,28 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
                 "Inside the git worktree {} (made by {agent}).",
                 display(&wt)
             ));
+        }
+    }
+
+    // 2b. Jujutsu workspaces.
+    let jj_workspace = jj::workspace(&p);
+    let jj_exact = jj_workspace.as_ref().is_some_and(|ws| key(&ws.path) == k);
+    if let Some(ws) = &jj_workspace {
+        if jj_exact {
+            facts.push("This is a Jujutsu (jj) workspace.".into());
+            facts.push(format!("Repository: {}", display(&ws.repo)));
+            owner.get_or_insert("jj".into());
+            verdict = Verdict::Keep(jj::NEVER_PLANNED.into());
+        } else {
+            facts.push(format!(
+                "Inside the Jujutsu (jj) workspace {}.",
+                display(&ws.path)
+            ));
+            if verdict == Verdict::Unknown {
+                verdict = Verdict::Keep(
+                    "inside a Jujutsu (jj) workspace; never planned for cleanup".into(),
+                );
+            }
         }
     }
 
@@ -291,8 +316,24 @@ pub fn explain(path: &Path) -> Result<Explanation, String> {
             human(totals.reclaimable_bytes)
         ));
     }
+    if let Some(entry) = skips.matched(&p) {
+        facts.insert(
+            0,
+            format!(
+                "Skipped by the skip list in config.toml ({}).",
+                display(entry)
+            ),
+        );
+        verdict = Verdict::Keep(format!(
+            "listed under skip in config.toml ({})",
+            display(entry)
+        ));
+    }
     if let Err(reason) = kept.check(&p) {
         verdict = Verdict::Keep(reason);
+    }
+    if jj_exact {
+        verdict = Verdict::Keep(jj::NEVER_PLANNED.into());
     }
     Ok(Explanation {
         path: p,
@@ -378,6 +419,44 @@ mod tests {
         let unknown = explain(&root.join("web")).unwrap();
         assert_eq!(unknown.verdict, Verdict::Unknown);
         assert!(explain(&root.join("missing")).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn explains_jujutsu_workspaces_as_never_cleanable() {
+        let root = temp_dir("explain-jj");
+        let main = root.join("main");
+        let linked = root.join("linked");
+        fs::create_dir_all(main.join(".jj/repo")).unwrap();
+        fs::write(main.join("src.txt"), "work").unwrap();
+        fs::create_dir_all(linked.join(".jj")).unwrap();
+        fs::write(linked.join(".jj/repo"), "../../main/.jj/repo\n").unwrap();
+        fs::write(linked.join("file.txt"), "work").unwrap();
+
+        for ws in [&main, &linked] {
+            let e = explain(ws).unwrap();
+            assert!(e
+                .facts
+                .iter()
+                .any(|f| f == "This is a Jujutsu (jj) workspace."));
+            assert!(e
+                .facts
+                .iter()
+                .any(|f| f == &format!("Repository: {}", display(&canon(&main)))));
+            match e.verdict {
+                Verdict::Keep(reason) => assert_eq!(reason, jj::NEVER_PLANNED),
+                other => panic!("jj workspace must be kept: {other:?}"),
+            }
+        }
+        let inner = explain(&linked.join("file.txt")).unwrap();
+        assert!(inner
+            .facts
+            .iter()
+            .any(|f| f.contains("Inside the Jujutsu (jj) workspace")));
+        match inner.verdict {
+            Verdict::Keep(reason) => assert!(reason.contains("jj"), "{reason}"),
+            other => panic!("nested path must be kept: {other:?}"),
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }

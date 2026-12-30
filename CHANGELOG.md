@@ -2,11 +2,50 @@
 
 ## Unreleased
 
+## 0.5.0
+
+Almost all of this release was made by contributors. Thank you, @148x, @mbogdanov and @moaedsamer!
+
+### For agents
+
+- MCP progress: a client that asks for it hears how many folders were measured while a long scan, plan, advice, fit or size still runs. Thanks to @mbogdanov! (#180, #219)
+- MCP prompts: `why_disk_full`, `will_worktrees_fit`, `free_space_safely` and `explain_folder` show up as ready-made commands in clients that support prompts. Thanks to @mbogdanov! (#182, #214)
+- `agentdisk_fit` and `agentdisk_check` return structured results with a schema to clients on MCP 2025-06-18 or newer. Thanks to @148x! (#181, #226)
+- `scan --agent <id>` (MCP `agent`) shows only the agents you name. Thanks to @148x! (#177, #210)
+
+### On the command line
+
+- Tab completion for bash, zsh, fish and PowerShell: `agentdisk completions <shell>`. Thanks to @148x! (#172, #225)
+- `scan`, `plan`, `advise` and `fit` show one changing line in the terminal while they measure. Pipes, `--json` and the MCP server stay silent. Thanks to @mbogdanov! (#173, #227)
+- `scan --save` keeps the totals of a scan, without paths, and `agentdisk history` shows how your disk use develops per week or month, per agent. Nothing is kept without `--save`. Thanks to @mbogdanov! (#193, #246)
+- A typo gets a hint: `agentdisk sacn` answers "Did you mean `scan`?", and options work the same way. Thanks to @mbogdanov! (#168, #223)
+- `check` tells you when quarantine holds items that are ready for `purge`, also in JSON as `quarantine_ready_bytes`. Thanks to @mbogdanov! (#170, #222)
+- `skip = [...]` in `config.toml` leaves folders out of scans completely. Thanks to @148x! (#174, #211)
+- `adapters --found` lists only the agents and tools on this computer. Thanks to @mbogdanov! (#169, #221)
+- `adapters --test <file>` checks an adapter file you are writing and shows where its paths lead. Thanks to @148x! (#176, #212)
+- `advise` and `explain` know the caches of ccache, Conda, Coursier, Ivy, Hex, Mix, Cabal, Stack, Zig, Vagrant, Electron, electron-builder, Composer, RubyGems, Bundler and the JetBrains IDEs, also when most of them were moved. Thanks to @mbogdanov! (#148 to #156, #158, #159, #272, #234 to #236, #239 to #244, #249)
+- Nine more agents, 43 agents and tools in total: Rovo Dev CLI, gptme, Letta Code, Claude Squad, Superset, Sculptor, Nimbalyst, Emdash and Tabnine. Thanks to @mbogdanov! (#120, #126 to #133, #266, #276 to #283)
+- Jujutsu (jj) workspaces are listed in `scan` with their repository and size, and are never planned for cleanup. Thanks to @148x! (#190, #274)
+- Build folders of 14 more ecosystems are recognized: Terraform, Composer, Elixir `deps`, Dune, Erlang, Gleam, sbt, shadow-cljs, PlatformIO, AWS SAM, Jekyll, Gatsby, Carthage and .NET `bin`. Names that people also use for their own files count only next to their marker and inside git, and a `.terraform` with your workspace choice is kept. Thanks to @mbogdanov! (#134 to #147, #250 to #263)
+- Sizes in GB accept decimals: `fit --need 0.5`, `fit --min-free-gb`, `plan --free` and `check --min-free-gb`, and `need_gb` and `free_gb` over MCP. Thanks to @moaedsamer! (#167, #203)
+- `check --strict` exits 1 on a warning, so a CI job can stop before the disk is full. Thanks to @148x! (#171, #205)
+- `scan --markdown` prints the report as Markdown tables to paste in an issue or chat, with the home folder shown as `~`. Thanks to @148x! (#178, #206)
+- `config set <key> <value>` changes one setting and keeps your comments and every other line. Thanks to @148x! (#175, #207)
+
+### Docs and safety
+
+- The README in seven more languages: [French](docs/README.fr.md), [German](docs/README.de.md), [Dutch](docs/README.nl.md), [Brazilian Portuguese](docs/README.pt-BR.md), [Simplified Chinese](docs/README.zh-CN.md), [Japanese](docs/README.ja.md) and [Korean](docs/README.ko.md). Thanks to @mbogdanov! (#160 to #166, #220, #228, #233, #238, #245, #247, #248)
+- New guides: [my disk is full](docs/full-disk.md), [build servers and containers](docs/servers.md), and Cline in [connect your agent](docs/clients.md). Thanks to @mbogdanov! (#201, #200, #202, #215, #213, #218)
+- Release files carry a build attestation: `gh attestation verify <file> --repo laaielichter/Agentdisk` proves that this repository built them. Thanks to @mbogdanov! (#199, #216)
+- The JSON and TOML readers are tested with thousands of random inputs. Thanks to @mbogdanov! (#183, #217)
+
 ## 0.4.2
 
 - Started with `npx @laaielichter/agentdisk`, on the command line or as an MCP server, agentdisk now shows commands that work there: `npx @laaielichter/agentdisk apply <plan-id>` instead of `agentdisk apply <plan-id>`, which does not exist without an install.
 - When the Claude Code plugin finds no `agentdisk` program, it now also names the npm command that installs it.
 - New versions are listed in the [MCP Registry](https://registry.modelcontextprotocol.io) by themselves, as `io.github.laaielichter/agentdisk`.
+- Free space is found when the name of a drive or its folder has a space in it, as network shares on macOS do. Thanks to @148x! (#179, #204)
+- The package caches of vcpkg and Conan 2 are recognized and kept, also when they were moved. Thanks to @youssef061204! (#157, #197)
 
 ## 0.4.1
 

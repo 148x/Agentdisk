@@ -109,6 +109,10 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write # signs the attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -117,6 +121,10 @@ jobs:
           merge-multiple: true
       - name: npm package
         run: ./scripts/npm-package.sh dist
+      - name: Attest the archives and the npm package
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
       - name: Release notes from CHANGELOG.md
         env:
           TAG: ${{ needs.version.outputs.tag }}

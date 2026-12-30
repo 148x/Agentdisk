@@ -1,0 +1,21 @@
+id = "letta-code"
+name = "Letta Code"
+vendor = "Letta"
+docs = ["https://github.com/letta-ai/letta-code"]
+policy = "No automatic cleanup documented. Settings, agent memory, mods, skills and local conversation transcripts stay until you remove them."
+processes = ["letta", "letta.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "home"
+path = "{env:LETTA_CONFIG_DIR|home/.letta}"
+class = "protected"
+documented = true
+note = "Settings, agent memory, mods and skills."
+
+[[path]]
+id = "transcripts"
+path = "{env:LETTA_LOCAL_BACKEND_DIR|home/.letta/lc-local-backend}"
+class = "user-data"
+documented = true
+note = "Local backend conversations (conversation.json, messages.jsonl, memfs)."

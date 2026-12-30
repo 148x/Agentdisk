@@ -16,6 +16,32 @@ use std::path::{Path, PathBuf};
 
 pub const GIB: u64 = 1024 * 1024 * 1024;
 
+/// Convert a non-negative finite GiB value into bytes, saturating at `u64::MAX`
+/// on very large inputs instead of overflowing.
+pub fn gb_to_bytes(gb: f64) -> Result<u64, &'static str> {
+    if !gb.is_finite() || gb < 0.0 {
+        return Err("expected a non-negative finite number");
+    }
+    let bytes = (gb * GIB as f64).round();
+    if !bytes.is_finite() || bytes >= u64::MAX as f64 {
+        return Ok(u64::MAX);
+    }
+    Ok(bytes as u64)
+}
+
+/// Parse a decimal GiB string (e.g. `"0.5"`, `"1.5"`, `"20"`) into bytes.
+/// Refuses negative values, `nan`, `inf`, and non-numeric text, and saturates
+/// very large numbers to `u64::MAX`.
+pub fn parse_gb_bytes(s: &str) -> Result<u64, &'static str> {
+    if s.starts_with('-') {
+        return Err("expected a non-negative finite number");
+    }
+    let gb: f64 = s
+        .parse()
+        .map_err(|_| "expected a non-negative finite number")?;
+    gb_to_bytes(gb)
+}
+
 #[derive(Debug, Clone)]
 pub struct FitOptions {
     /// A folder inside the repository.
@@ -106,14 +132,19 @@ fn checkout_bytes(root: &Path) -> Option<u64> {
 /// Dependency and build folders of this checkout, not those of other
 /// repositories or worktrees inside it. Only bytes a copy would really add:
 /// files shared by hardlink (pnpm, uv) cost nothing.
-fn build_costs(root: &Path, max_depth: usize, threads: usize) -> Vec<BuildCost> {
+fn build_costs(
+    root: &Path,
+    max_depth: usize,
+    threads: usize,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Vec<BuildCost> {
     let found = projects::walk(&[root.to_path_buf()], max_depth);
     let mut out: Vec<BuildCost> = found
         .eco
         .into_iter()
         .filter(|e| e.path.ancestors().find(|a| a.join(".git").exists()) == Some(root))
         .map(|e| BuildCost {
-            bytes: size::measure(&e.path, threads)
+            bytes: size::measure_with_progress(&e.path, threads, progress)
                 .map(|t| t.reclaimable_bytes)
                 .unwrap_or(0),
             ecosystem: e.rule.ecosystem,
@@ -140,6 +171,14 @@ fn main_checkout(dir: &Path) -> Option<PathBuf> {
 }
 
 pub fn run(opts: &FitOptions) -> Result<Fit, String> {
+    run_with_progress(opts, None)
+}
+
+/// Like `run`, and lets the caller see measurement progress.
+pub fn run_with_progress(
+    opts: &FitOptions,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Result<Fit, String> {
     let dir = std::path::absolute(&opts.repo).map_err(|e| e.to_string())?;
     if !dir.is_dir() {
         return Err(format!("not a folder: {}", display(&dir)));
@@ -164,7 +203,7 @@ pub fn run(opts: &FitOptions) -> Result<Fit, String> {
         Some(root) => (
             checkout_bytes(root)
                 .ok_or_else(|| format!("could not list the files of {}", display(root)))?,
-            build_costs(root, opts.max_depth, opts.threads),
+            build_costs(root, opts.max_depth, opts.threads, progress),
         ),
         None => (0, Vec::new()),
     };
@@ -335,5 +374,28 @@ mod tests {
     #[test]
     fn full_disk_has_room_for_none() {
         assert_eq!(fit(1, 0).max_worktrees(), Some(0));
+    }
+
+    #[test]
+    fn parse_gb_bytes_handles_decimals_errors_and_overflow() {
+        assert_eq!(parse_gb_bytes("0"), Ok(0));
+        assert_eq!(parse_gb_bytes("0.5"), Ok(GIB / 2));
+        assert_eq!(parse_gb_bytes("1.5"), Ok(GIB + GIB / 2));
+        assert_eq!(parse_gb_bytes("2"), Ok(2 * GIB));
+        assert_eq!(parse_gb_bytes("1e30"), Ok(u64::MAX));
+        assert_eq!(gb_to_bytes(f64::MAX), Ok(u64::MAX));
+
+        for bad in [
+            "-0.5", "-1", "-0", "nan", "NaN", "inf", "-inf", "infinity", "abc", "",
+        ] {
+            assert!(
+                parse_gb_bytes(bad).is_err(),
+                "expected '{bad}' to be rejected"
+            );
+        }
+        assert!(gb_to_bytes(-0.5).is_err());
+        assert!(gb_to_bytes(f64::NAN).is_err());
+        assert!(gb_to_bytes(f64::INFINITY).is_err());
+        assert!(gb_to_bytes(f64::NEG_INFINITY).is_err());
     }
 }

@@ -348,6 +348,104 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: ".shadow-cljs",
+        ecosystem: "clojurescript",
+        markers: &["shadow-cljs.edn"],
+        editor: None,
+        rebuild: "automatic",
+    },
+    EcoRule {
+        dir: ".pio",
+        ecosystem: "platformio",
+        markers: &["platformio.ini"],
+        editor: None,
+        rebuild: "pio run",
+    },
+    EcoRule {
+        dir: ".aws-sam",
+        ecosystem: "aws-sam",
+        markers: &["template.yaml", "template.yml"],
+        editor: None,
+        rebuild: "sam build",
+    },
+    EcoRule {
+        dir: ".jekyll-cache",
+        ecosystem: "jekyll",
+        markers: &["_config.yml"],
+        editor: None,
+        rebuild: "automatic",
+    },
+    EcoRule {
+        dir: ".cache",
+        ecosystem: "gatsby",
+        markers: &["gatsby-config.js", "gatsby-config.ts", "gatsby-config.mjs"],
+        editor: None,
+        rebuild: "gatsby build",
+    },
+    EcoRule {
+        dir: "Carthage",
+        ecosystem: "carthage",
+        markers: &["Cartfile"],
+        editor: None,
+        rebuild: "carthage bootstrap",
+    },
+    EcoRule {
+        dir: ".terraform",
+        ecosystem: "terraform",
+        markers: &["*.tf"],
+        editor: None,
+        rebuild: "terraform init",
+    },
+    EcoRule {
+        dir: "vendor",
+        ecosystem: "php",
+        markers: &["composer.json"],
+        editor: None,
+        rebuild: "composer install",
+    },
+    EcoRule {
+        dir: "deps",
+        ecosystem: "elixir",
+        markers: &["mix.exs"],
+        editor: None,
+        rebuild: "mix deps.get",
+    },
+    EcoRule {
+        dir: "_build",
+        ecosystem: "ocaml",
+        markers: &["dune-project"],
+        editor: None,
+        rebuild: "dune build",
+    },
+    EcoRule {
+        dir: "_build",
+        ecosystem: "erlang",
+        markers: &["rebar.config"],
+        editor: None,
+        rebuild: "rebar3 compile",
+    },
+    EcoRule {
+        dir: "build",
+        ecosystem: "gleam",
+        markers: &["gleam.toml"],
+        editor: None,
+        rebuild: "gleam build",
+    },
+    EcoRule {
+        dir: "target",
+        ecosystem: "scala",
+        markers: &["build.sbt"],
+        editor: None,
+        rebuild: "sbt compile",
+    },
+    EcoRule {
+        dir: "bin",
+        ecosystem: "dotnet",
+        markers: &["*.csproj", "*.fsproj", "*.vbproj"],
+        editor: None,
+        rebuild: "dotnet build",
+    },
 ];
 
 /// Folder names never descended into while walking.
@@ -358,6 +456,40 @@ const SKIP: &[&str] = &[
     ".Trash",
     ".agentdisk-quarantine",
 ];
+
+/// Folders that scans must not enter. `skip` entries cover themselves and
+/// everything inside them, matched by canonical path.
+#[derive(Debug, Default, Clone)]
+pub struct SkipList {
+    entries: Vec<(String, PathBuf)>,
+}
+
+impl SkipList {
+    pub fn new(paths: &[PathBuf]) -> Self {
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+        for p in paths {
+            let path = crate::paths::canon(p);
+            let k = crate::scan::key(&path);
+            if seen.insert(k.clone()) {
+                entries.push((k, path));
+            }
+        }
+        SkipList { entries }
+    }
+
+    /// The configured folder that skips `p`, or `None`.
+    pub fn matched(&self, p: &Path) -> Option<&Path> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let k = crate::scan::key(p);
+        self.entries
+            .iter()
+            .find(|(sk, _)| k == *sk || k.starts_with(&format!("{sk}/")))
+            .map(|(_, path)| path.as_path())
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct EcoDir {
@@ -372,7 +504,11 @@ pub struct ProjectScan {
     pub repos: Vec<PathBuf>,
     /// Folders with a `.git` file (linked worktrees).
     pub linked: Vec<PathBuf>,
+    /// Folders with a `.jj` directory (Jujutsu workspaces).
+    pub jj: Vec<PathBuf>,
     pub eco: Vec<EcoDir>,
+    /// Configured skip folders that were passed by.
+    pub skipped: Vec<PathBuf>,
 }
 
 fn marker_present(dir: &Path, names: &HashSet<String>, marker: &str) -> bool {
@@ -402,10 +538,23 @@ pub fn rule_for(dir: &Path) -> Option<&'static EcoRule> {
 
 /// Walk `roots` up to `max_depth` levels deep.
 pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
+    walk_with_skip(roots, max_depth, &SkipList::default())
+}
+
+/// Walk `roots` like [`walk`], but never enter folders matched by `skip`.
+pub fn walk_with_skip(roots: &[PathBuf], max_depth: usize, skip: &SkipList) -> ProjectScan {
     let mut scan = ProjectScan::default();
     let mut seen: HashSet<PathBuf> = HashSet::new();
-    let mut stack: Vec<(PathBuf, usize)> =
-        roots.iter().map(|r| (crate::paths::canon(r), 0)).collect();
+    let mut passed_by: HashSet<PathBuf> = HashSet::new();
+    let mut stack: Vec<(PathBuf, usize)> = Vec::new();
+    for r in roots {
+        let root = crate::paths::canon(r);
+        if let Some(entry) = skip.matched(&root) {
+            passed_by.insert(entry.to_path_buf());
+            continue;
+        }
+        stack.push((root, 0));
+    }
 
     while let Some((dir, depth)) = stack.pop() {
         if !seen.insert(dir.clone()) {
@@ -425,6 +574,8 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
                 } else if ft.is_file() {
                     scan.linked.push(dir.clone());
                 }
+            } else if name == ".jj" && ft.is_dir() {
+                scan.jj.push(dir.clone());
             }
             if ft.is_dir() && !ft.is_symlink() {
                 subdirs.push(name.clone());
@@ -434,6 +585,10 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
         subdirs.sort();
         for name in subdirs {
             let child = dir.join(&name);
+            if let Some(entry) = skip.matched(&child) {
+                passed_by.insert(entry.to_path_buf());
+                continue;
+            }
             if let Some(rule) = RULES.iter().find(|r| {
                 r.dir == name && r.markers.iter().any(|m| marker_present(&dir, &names, m))
             }) {
@@ -444,7 +599,7 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
                 });
                 continue;
             }
-            if SKIP.contains(&name.as_str()) || name == "node_modules" {
+            if SKIP.contains(&name.as_str()) || name == ".jj" || name == "node_modules" {
                 continue;
             }
             // Hidden folders are skipped, except `.claude` and the `worktrees`
@@ -463,7 +618,10 @@ pub fn walk(roots: &[PathBuf], max_depth: usize) -> ProjectScan {
     }
     scan.repos.sort();
     scan.linked.sort();
+    scan.jj.sort();
     scan.eco.sort_by(|a, b| a.path.cmp(&b.path));
+    scan.skipped = passed_by.into_iter().collect();
+    scan.skipped.sort();
     scan
 }
 
@@ -503,6 +661,9 @@ mod tests {
         fs::create_dir_all(root.join("repo/.git")).unwrap();
         fs::create_dir_all(root.join("wt")).unwrap();
         fs::write(root.join("wt/.git"), "gitdir: /x").unwrap();
+        fs::create_dir_all(root.join("jj-main/.jj/repo")).unwrap();
+        fs::create_dir_all(root.join("jj-linked/.jj")).unwrap();
+        fs::write(root.join("jj-linked/.jj/repo"), "../../jj-main/.jj/repo\n").unwrap();
 
         let scan = walk(std::slice::from_ref(&root), 6);
         let kinds: Vec<&str> = scan.eco.iter().map(|e| e.rule.dir).collect();
@@ -539,6 +700,13 @@ mod tests {
         }
         assert_eq!(scan.repos.len(), 1);
         assert_eq!(scan.linked.len(), 1);
+        assert_eq!(scan.jj.len(), 2);
+        assert!(scan
+            .jj
+            .contains(&crate::paths::canon(&root.join("jj-main"))));
+        assert!(scan
+            .jj
+            .contains(&crate::paths::canon(&root.join("jj-linked"))));
         assert!(rule_for(&crate::paths::canon(&web.join("node_modules"))).is_some());
         assert!(rule_for(&root.join("notes/target")).is_none());
         assert!(rule_for(&root.join("directory-marker/target")).is_none());
@@ -560,5 +728,121 @@ mod tests {
                 rule.markers
             );
         }
+    }
+
+    #[test]
+    fn recognizes_terraform_dir_with_marker_only() {
+        let root = temp_dir("eco_terraform-folder");
+        let project = root.join("project");
+        fs::create_dir_all(project.join(".terraform/cache")).unwrap();
+        fs::write(project.join("main.tf"), "").unwrap();
+        let marked = crate::paths::canon(&project.join(".terraform"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "terraform");
+        assert_eq!(rule.rebuild, "terraform init");
+        let unmarked = root.join("notes/.terraform");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_composer_vendor_dir_with_marker_only() {
+        let root = temp_dir("eco_composer-vendor");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("vendor/cache")).unwrap();
+        fs::write(project.join("composer.json"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("vendor"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "php");
+        assert_eq!(rule.rebuild, "composer install");
+        let go_vendor = root.join("go/vendor");
+        fs::create_dir_all(&go_vendor).unwrap();
+        fs::write(root.join("go/go.mod"), "module example\n").unwrap();
+        assert!(rule_for(&crate::paths::canon(&go_vendor)).is_none());
+        let unmarked = root.join("notes/vendor");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_elixir_deps_dir_with_marker_only() {
+        let root = temp_dir("eco_elixir-deps");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("deps/cache")).unwrap();
+        fs::write(project.join("mix.exs"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("deps"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "elixir");
+        assert_eq!(rule.rebuild, "mix deps.get");
+        let unmarked = root.join("notes/deps");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_ocaml_dune_build_dir_with_marker_only() {
+        let root = temp_dir("eco_ocaml-dune-build");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("_build/cache")).unwrap();
+        fs::write(project.join("dune-project"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("_build"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "ocaml");
+        assert_eq!(rule.rebuild, "dune build");
+        let unmarked = root.join("notes/_build");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_erlang_rebar_build_dir_with_marker_only() {
+        let root = temp_dir("eco_erlang-rebar-build");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("_build/cache")).unwrap();
+        fs::write(project.join("rebar.config"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("_build"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "erlang");
+        assert_eq!(rule.rebuild, "rebar3 compile");
+        let unmarked = root.join("notes/_build");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_gleam_build_dir_with_marker_only() {
+        let root = temp_dir("eco_gleam-build");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("build/cache")).unwrap();
+        fs::write(project.join("gleam.toml"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("build"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "gleam");
+        assert_eq!(rule.rebuild, "gleam build");
+        let unmarked = root.join("notes/build");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recognizes_scala_sbt_target_dir_with_marker_only() {
+        let root = temp_dir("eco_scala-sbt-target");
+        let project = root.join("project");
+        fs::create_dir_all(project.join("target/cache")).unwrap();
+        fs::write(project.join("build.sbt"), "").unwrap();
+        let marked = crate::paths::canon(&project.join("target"));
+        let rule = rule_for(&marked).expect("marked folder");
+        assert_eq!(rule.ecosystem, "scala");
+        assert_eq!(rule.rebuild, "sbt compile");
+        let unmarked = root.join("notes/target");
+        fs::create_dir_all(&unmarked).unwrap();
+        assert!(rule_for(&crate::paths::canon(&unmarked)).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

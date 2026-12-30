@@ -1,17 +1,21 @@
 //! agentdisk command line.
 
+mod completions;
+
 use agentdisk_core::cleanup::{self, PlanOptions};
 use agentdisk_core::json::Value;
 use agentdisk_core::paths::display;
 use agentdisk_core::scan::{self, ScanOptions};
 use agentdisk_core::size::{self, human};
 use agentdisk_core::{
-    adapters, advise, check, compact, compare, config, explain, fit, mcp, VERSION,
+    adapters, advise, check, compact, compare, config, explain, fit, history, mcp, VERSION,
 };
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 enum CliError {
@@ -74,6 +78,7 @@ LOOK (read-only):
     check       Fast check of free space and agent worktrees (for hooks)
     adapters    List the agents agentdisk knows and where they keep data
     plans       List saved cleanup plans (--prune removes the ones nobody needs)
+    history     How agent disk use changed over saved scans (see scan --save)
     quarantine  Show what earlier cleanups moved aside
 
 CLEAN UP (always reversible first):
@@ -85,7 +90,8 @@ CLEAN UP (always reversible first):
 
 OTHER:
     mcp         Run as an MCP server on stdio (read-only tools + plan)
-    config      Show config path (--init writes an example)
+    config      Show config path (--init writes an example, set changes one value)
+    completions Print a shell completion script (bash, zsh, fish, powershell)
 
 COMMON OPTIONS:
     -p, --projects <dir>   Folder with repositories (repeatable; or set in config)
@@ -118,6 +124,41 @@ impl Args {
             })
             .transpose()
     }
+    fn gb(&self, f: &str) -> Result<Option<u64>, String> {
+        self.one(f)
+            .map(|v| {
+                fit::parse_gb_bytes(v)
+                    .map_err(|_| format!("--{f} needs a non-negative number in GB, got '{v}'"))
+            })
+            .transpose()
+    }
+}
+
+/// Levenshtein distance between two words, used for small typo suggestions.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.to_ascii_lowercase().chars().collect();
+    let b: Vec<char> = b.to_ascii_lowercase().chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Closest candidate within edit distance 2, or None when nothing is close.
+fn closest<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let len = word.chars().count();
+    candidates
+        .into_iter()
+        .map(|c| (edit_distance(word, c), c))
+        .filter(|(d, _)| *d > 0 && *d <= 2 && *d < len)
+        .min_by_key(|(d, c)| (*d, c.len()))
+        .map(|(_, c)| c)
 }
 
 /// Parse `rest` given flags that take a value and flags that don't.
@@ -153,7 +194,18 @@ fn parse(rest: &[String], valued: &[&str], switches: &[&str]) -> Result<Args, St
             } else if switches.contains(&name.as_str()) || name == "help" {
                 a.flags.entry(name).or_default();
             } else {
-                return Err(format!("unknown option '{arg}'"));
+                let hint = closest(
+                    &name,
+                    valued
+                        .iter()
+                        .chain(switches.iter())
+                        .copied()
+                        .chain(["help"]),
+                );
+                return Err(match hint {
+                    Some(s) => format!("unknown option '{arg}'. Did you mean '--{s}'?"),
+                    None => format!("unknown option '{arg}'"),
+                });
             }
         } else {
             a.pos.push(arg.clone());
@@ -190,6 +242,8 @@ fn scan_options(a: &Args, cfg: &config::Config) -> Result<ScanOptions, String> {
             .unwrap_or_else(size::default_threads),
         max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
         agents: !a.has("no-agents"),
+        agent_ids: a.many("agent"),
+        skip: cfg.skip_paths(),
     })
 }
 
@@ -223,12 +277,66 @@ fn full_paths(args: &Args) -> bool {
     args.has("full-paths") || !io::stdout().is_terminal()
 }
 
+/// One changing progress line on stderr, only when stderr is a terminal.
+/// It disappears when the value is dropped, also when a command fails.
+struct Progress {
+    active: bool,
+    /// Folders and bytes so far, and when the line was last drawn.
+    state: Mutex<(u64, u64, Option<Instant>)>,
+}
+
+impl Progress {
+    fn for_args(a: &Args) -> Self {
+        Self {
+            active: io::stderr().is_terminal() && !a.has("json"),
+            state: Mutex::new((0, 0, None)),
+        }
+    }
+
+    fn report(&self, dirs: u64, bytes: u64) {
+        let mut s = self.state.lock().unwrap();
+        s.0 += dirs;
+        s.1 += bytes;
+        if s.2
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(100))
+        {
+            s.2 = Some(Instant::now());
+            let line = format!("Measuring {} folders, {} so far", s.0, human(s.1));
+            eprint!("\r{line:<PROGRESS_WIDTH$}");
+            let _ = io::stderr().flush();
+        }
+    }
+
+    fn callback<'a>(
+        &self,
+        show: &'a (dyn Fn(u64, u64) + Sync),
+    ) -> Option<&'a (dyn Fn(u64, u64) + Sync)> {
+        self.active.then_some(show)
+    }
+}
+
+/// Spaces instead of an escape code, so old Windows consoles clear the line too.
+const PROGRESS_WIDTH: usize = 60;
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        if self.state.lock().is_ok_and(|s| s.2.is_some()) {
+            eprint!("\r{:PROGRESS_WIDTH$}\r", "");
+            let _ = io::stderr().flush();
+        }
+    }
+}
+
 fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
     let mut valued = SCAN_FLAGS.to_vec();
-    valued.extend(["compare", "top", "min-mb"]);
-    let a = parse(rest, &valued, &["json", "no-agents", "full-paths"])?;
+    valued.extend(["compare", "top", "min-mb", "agent"]);
+    let a = parse(
+        rest,
+        &valued,
+        &["json", "no-agents", "full-paths", "markdown", "save"],
+    )?;
     if a.has("help") {
-        outln!("agentdisk scan [-p <dir>]... [--json] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.")?;
+        outln!("agentdisk scan [-p <dir>]... [--agent <id>]... [--json] [--markdown] [--compare <previous-scan.json>] [--top N] [--min-mb N] [--depth N] [--threads N] [--adapters <dir>] [--no-agents] [--full-paths] [--save]\n\nRead-only report of agent data, worktrees and dependency/build folders.\nWithout -p it scans agent folders only (plus `projects` from config).\n--top and --min-mb show only the biggest rows; the summary still counts everything.\n--markdown prints Markdown tables with home folders shown as ~ for sharing.\n--agent limits the report to the chosen agents; repeat it for several. Unknown ids exit 2 with the known ids.\nFolders under skip in config.toml are not entered or measured.\n--save adds the totals of this scan to the history file (see `agentdisk history`).")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, Some("-p"))?;
@@ -241,6 +349,11 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
                 .map_err(|e| format!("invalid JSON in comparison file '{path}': {e}"))
         })
         .transpose()?;
+    if a.has("save") && a.has("agent") {
+        return Err("--save keeps the totals of a whole scan; leave out --agent"
+            .to_string()
+            .into());
+    }
     let cfg = config::load();
     print_warnings(&cfg);
     let view = scan::View {
@@ -248,7 +361,12 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         min_bytes: a.num("min-mb")?.unwrap_or(0).saturating_mul(1024 * 1024),
         full_paths: full_paths(&a),
     };
-    let r = scan::run(&scan_options(&a, &cfg)?);
+    let opts = scan_options(&a, &cfg)?;
+    scan::validate_agent_ids(&opts.agent_ids, &opts.adapter_dirs)?;
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let r = scan::run_with_progress(&opts, progress.callback(&show));
+    drop(progress);
     if let Some(previous) = previous {
         // Compare everything, also what --top does not show.
         let changes = compare::compare(&previous, &scan::to_json(&r))?;
@@ -258,6 +376,12 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
                 fields.push(("changes".into(), changes.to_json()));
             }
             outln!("{}", snapshot.pretty())?;
+        } else if a.has("markdown") {
+            out!(
+                "{}\n```text\n{}\n```\n",
+                scan::render_markdown_view(&r, &view),
+                scan::hide_home(changes.render(true).trim())
+            )?;
         } else {
             out!(
                 "{}{}",
@@ -267,8 +391,45 @@ fn cmd_scan(rest: &[String]) -> Result<ExitCode, CliError> {
         }
     } else if a.has("json") {
         outln!("{}", scan::to_json_view(&r, &view).pretty())?;
+    } else if a.has("markdown") {
+        out!("{}", scan::render_markdown_view(&r, &view))?;
     } else {
         out!("{}", scan::render_view(&r, &view))?;
+    }
+    if a.has("save") {
+        let path = history::path();
+        history::append(&path, &history::record_from_report(&r))?;
+        let note = format!("Saved to history: {}", display(&path));
+        if a.has("json") || a.has("markdown") {
+            eprintln!("{note}");
+        } else {
+            outln!("{note}")?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_history(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(rest, &["by"], &["json"])?;
+    if a.has("help") {
+        outln!("agentdisk history [--by week|month] [--json]\n\nRead-only overview of disk use over saved scans.\nSave a scan with `agentdisk scan --save`; without --save nothing is stored.\nA damaged line in the history file is skipped with a warning.")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    no_positionals(&a, None)?;
+    let by = match a.one("by") {
+        None | Some("week") => history::By::Week,
+        Some("month") => history::By::Month,
+        Some(other) => return Err(format!("--by expects 'week' or 'month', got '{other}'").into()),
+    };
+    let (records, warnings) = history::load(&history::path());
+    for w in &warnings {
+        eprintln!("warning: {w}");
+    }
+    let periods = history::summarize(&records, by);
+    if a.has("json") {
+        outln!("{}", history::to_json(by, &periods).pretty())?;
+    } else {
+        out!("{}", history::render(by, &periods))?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -383,7 +544,10 @@ fn cmd_advise(rest: &[String]) -> Result<ExitCode, CliError> {
     no_positionals(&a, Some("-p"))?;
     let cfg = config::load();
     print_warnings(&cfg);
-    let r = scan::run(&scan_options(&a, &cfg)?);
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let r = scan::run_with_progress(&scan_options(&a, &cfg)?, progress.callback(&show));
+    drop(progress);
     let list = advise::advise(&r);
     if a.has("json") {
         outln!("{}", advise::to_json(&list).pretty())?;
@@ -419,7 +583,7 @@ fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
     let cfg = config::load();
     print_warnings(&cfg);
     let opts = PlanOptions {
-        free_bytes: a.num("free")?.map(|gb| gb.saturating_mul(fit::GIB)),
+        free_bytes: a.gb("free")?,
         free_at: a.one("at").map(PathBuf::from),
         scan: scan_options(&a, &cfg)?,
         worktree_days: a.num("worktree-days")?.unwrap_or(cfg.worktree_days),
@@ -428,7 +592,10 @@ fn cmd_plan(rest: &[String]) -> Result<ExitCode, CliError> {
         build: !a.has("no-build"),
         agent_caches: !a.has("no-agent-caches"),
     };
-    let (plan, _) = cleanup::plan_now(&opts);
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let (plan, _) = cleanup::plan_now_with_progress(&opts, progress.callback(&show));
+    drop(progress);
     let path = cleanup::save(&plan).map_err(|e| format!("could not save plan: {e}"))?;
     if a.has("json") {
         outln!("{}", cleanup::plan_to_json(&plan).pretty())?;
@@ -767,21 +934,26 @@ fn cmd_fit(rest: &[String]) -> Result<ExitCode, CliError> {
     }
     let cfg = config::load();
     print_warnings(&cfg);
-    let f = fit::run(&fit::FitOptions {
-        repo: PathBuf::from(a.pos.first().map(String::as_str).unwrap_or(".")),
-        copies: a.num("worktrees")?.unwrap_or(1),
-        extra_bytes: a.num("need")?.unwrap_or(0).saturating_mul(fit::GIB),
-        at: a.one("at").map(PathBuf::from),
-        keep_free_bytes: a
-            .num("min-free-gb")?
-            .unwrap_or(cfg.min_free_gb)
-            .saturating_mul(fit::GIB),
-        max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
-        threads: a
-            .num("threads")?
-            .map(|n| n.max(1) as usize)
-            .unwrap_or_else(size::default_threads),
-    })?;
+    let progress = Progress::for_args(&a);
+    let show = |d: u64, b: u64| progress.report(d, b);
+    let f = fit::run_with_progress(
+        &fit::FitOptions {
+            repo: PathBuf::from(a.pos.first().map(String::as_str).unwrap_or(".")),
+            copies: a.num("worktrees")?.unwrap_or(1),
+            extra_bytes: a.gb("need")?.unwrap_or(0),
+            at: a.one("at").map(PathBuf::from),
+            keep_free_bytes: a
+                .gb("min-free-gb")?
+                .unwrap_or_else(|| cfg.min_free_gb.saturating_mul(fit::GIB)),
+            max_depth: a.num("depth")?.map(|n| n as usize).unwrap_or(cfg.max_depth),
+            threads: a
+                .num("threads")?
+                .map(|n| n.max(1) as usize)
+                .unwrap_or_else(size::default_threads),
+        },
+        progress.callback(&show),
+    )?;
+    drop(progress);
     if a.has("json") {
         outln!("{}", fit::to_json(&f).pretty())?;
     } else {
@@ -794,17 +966,18 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
     let a = parse(
         rest,
         &["min-free-gb", "max-worktrees", "path"],
-        &["json", "quiet"],
+        &["json", "quiet", "strict"],
     )?;
     if a.has("help") {
-        outln!("agentdisk check [--min-free-gb 20] [--max-worktrees 20] [--path <dir>] [--json] [--quiet]\n\nFast. Prints a warning when space is low or agent worktrees pile up.\nLooks at the home drive and at the drive of --path (default: the current folder).\nLimits default to min_free_gb and max_worktrees in config.toml (both 20 when unset).\nAlways exits 0, so it is safe in hooks. --quiet prints only warnings.")?;
+        outln!("agentdisk check [--min-free-gb 20] [--max-worktrees 20] [--path <dir>] [--json] [--quiet] [--strict]\n\nFast. Prints a warning when space is low or agent worktrees pile up.\nLooks at the home drive and at the drive of --path (default: the current folder).\nLimits default to min_free_gb and max_worktrees in config.toml (both 20 when unset).\nExits 0, so it is safe in hooks. --quiet prints only warnings.\n--strict exits 1 when there is a warning, and 2 for wrong use.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
     let cfg = config::load();
     print_warnings(&cfg);
-    let h = check::run(
-        a.num("min-free-gb")?.unwrap_or(cfg.min_free_gb),
+    let h = check::run_with_min_free_bytes(
+        a.gb("min-free-gb")?
+            .unwrap_or_else(|| cfg.min_free_gb.saturating_mul(fit::GIB)),
         usize::try_from(a.num("max-worktrees")?.unwrap_or(cfg.max_worktrees as u64))
             .unwrap_or(usize::MAX),
         &cfg.adapters,
@@ -815,22 +988,53 @@ fn cmd_check(rest: &[String]) -> Result<ExitCode, CliError> {
     } else if !(a.has("quiet") && h.warnings.is_empty()) {
         out!("{}", check::render(&h))?;
     }
+    if a.has("strict") && !h.warnings.is_empty() {
+        return Ok(ExitCode::from(1));
+    }
     Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
-    let a = parse(rest, &["adapters"], &["json"])?;
+    let a = parse(rest, &["adapters", "test"], &["json", "found"])?;
     if a.has("help") {
-        outln!("agentdisk adapters [--adapters <dir>]... [--json]\n\nList known agents and their data locations.")?;
+        outln!("agentdisk adapters [--adapters <dir>]... [--found] [--json]\nagentdisk adapters --test <file>\n\nList known agents and their data locations.\n--found shows only the agents with at least one folder on this computer.\n--test checks one adapter file: validation with line numbers, the folders its\npaths become on this computer with size, and hints. Exits 0 when valid, 1 when not.")?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
+    if let Some(file) = a.one("test") {
+        if a.has("json") {
+            return Err("--test prints text; --json is only for listing adapters"
+                .to_string()
+                .into());
+        }
+        return cmd_test_adapter(Path::new(file));
+    }
     let cfg = config::load();
     let mut dirs = cfg.adapters.clone();
     dirs.extend(a.many("adapters").into_iter().map(PathBuf::from));
     let (list, warnings) = scan::load_adapters(&dirs);
     for w in warnings {
         eprintln!("warning: {w}");
+    }
+    let only_found = a.has("found");
+    let list: Vec<adapters::Adapter> = if only_found {
+        list.into_iter()
+            .filter(|ad| {
+                ad.paths.iter().any(|p| {
+                    p.applies_here() && !agentdisk_core::paths::expand(&p.template).is_empty()
+                })
+            })
+            .collect()
+    } else {
+        list
+    };
+    if only_found && list.is_empty() {
+        if a.has("json") {
+            outln!("[]")?;
+        } else {
+            outln!("No known agents or tools were found on this computer.")?;
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     if a.has("json") {
         use agentdisk_core::json::Value;
@@ -905,10 +1109,111 @@ fn cmd_adapters(rest: &[String]) -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_test_adapter(file: &Path) -> Result<ExitCode, CliError> {
+    let src = match std::fs::read_to_string(file) {
+        Ok(src) => src,
+        Err(e) => {
+            eprintln!("error: {}: {e}", display(file));
+            return Ok(ExitCode::from(1));
+        }
+    };
+    let ad = match adapters::parse_adapter(&src) {
+        Ok(ad) => ad,
+        Err(e) => {
+            eprintln!("error: {}: {e}", display(file));
+            return Ok(ExitCode::from(1));
+        }
+    };
+    outln!("{}: valid — {} [{}]", display(file), ad.name, ad.id)?;
+    if !ad.vendor.is_empty() {
+        outln!("  vendor: {}", ad.vendor)?;
+    }
+    outln!(
+        "  verified: {}",
+        ad.verified.as_deref().unwrap_or("(missing)")
+    )?;
+    outln!(
+        "  policy: {}",
+        ad.policy.as_deref().unwrap_or("(none written)")
+    )?;
+    if ad.paths.is_empty() {
+        outln!("\nNo [[path]] entries.")?;
+    } else {
+        outln!("\nPaths:")?;
+    }
+    for p in &ad.paths {
+        let kind = match p.kind {
+            adapters::Kind::Dir => "",
+            adapters::Kind::Worktree => ", worktree",
+        };
+        let documented = if p.documented {
+            "documented"
+        } else {
+            "undocumented"
+        };
+        outln!("  {} [{}]{kind}, {documented}", p.id, p.class)?;
+        if !p.applies_here() {
+            outln!(
+                "    not used on {} (platforms: {})",
+                std::env::consts::OS,
+                p.platforms.join(", ")
+            )?;
+            continue;
+        }
+        let matches = agentdisk_core::paths::expand(&p.template);
+        if matches.is_empty() {
+            match agentdisk_core::paths::resolve_template(&p.template) {
+                Some(resolved) => outln!("    · {} — not found", display(&resolved))?,
+                None => outln!("    · {} — cannot resolve on this computer", p.template)?,
+            }
+            continue;
+        }
+        let mut total = 0u64;
+        for path in &matches {
+            match size::measure(path, size::default_threads()) {
+                Ok(t) => {
+                    total += t.allocated_bytes;
+                    outln!("    ✓ {} — {}", display(path), human(t.allocated_bytes))?;
+                }
+                Err(e) => outln!("    ✓ {} — cannot measure: {e}", display(path))?,
+            }
+        }
+        if matches.len() > 1 {
+            outln!("    total: {}", human(total))?;
+        }
+    }
+    let hints = adapters::hints(&ad);
+    if !hints.is_empty() {
+        outln!("\nHints (these do not affect validity):")?;
+        for hint in hints {
+            outln!("  - {hint}")?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
     let a = parse(rest, &[], &["init"])?;
     if a.has("help") {
-        outln!("agentdisk config [--init]\n\nShow configuration paths and settings. --init writes an example file.")?;
+        outln!("agentdisk config [--init]\nagentdisk config set <key> <value>\n\nShow configuration paths and settings. --init writes an example file.\nset changes one setting in config.toml and keeps the rest of the file.\nKeys: projects, keep, skip, worktree_days, build_days, max_depth, min_free_gb,\nmax_worktrees, adapters. Values use TOML syntax; lists look like \'[\"path\"]\'.\nUnknown keys and wrong values are refused and leave the file untouched.")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if a.pos.first().map(String::as_str) == Some("set") {
+        if a.has("init") {
+            return Err("--init cannot be combined with set".to_string().into());
+        }
+        if a.pos.len() != 3 {
+            return Err("usage: agentdisk config set <key> <value>"
+                .to_string()
+                .into());
+        }
+        config::set_value(&a.pos[1], &a.pos[2])?;
+        outln!(
+            "Set {} = {} in {}",
+            a.pos[1],
+            a.pos[2].trim(),
+            display(&config::path())
+        )?;
         return Ok(ExitCode::SUCCESS);
     }
     no_positionals(&a, None)?;
@@ -944,6 +1249,7 @@ fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
         cfg.projects.iter().map(|p| display(p)).collect::<Vec<_>>()
     )?;
     outln!("keep: {:?}", cfg.keep)?;
+    outln!("skip: {:?}", cfg.skip)?;
     outln!(
         "worktree_days = {}, build_days = {}, max_depth = {}",
         cfg.worktree_days,
@@ -955,6 +1261,26 @@ fn cmd_config(rest: &[String]) -> Result<ExitCode, CliError> {
         cfg.min_free_gb,
         cfg.max_worktrees
     )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_completions(rest: &[String]) -> Result<ExitCode, CliError> {
+    let a = parse(rest, &[], &[])?;
+    if a.has("help") {
+        outln!(
+            "agentdisk completions <bash|zsh|fish|powershell>\n\nPrint a shell completion script. Load it from your shell's startup file,\nfor example: source <(agentdisk completions bash)\n\nThe README lists the line for each shell."
+        )?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if a.pos.len() != 1 {
+        return Err("usage: agentdisk completions <bash|zsh|fish|powershell>"
+            .to_string()
+            .into());
+    }
+    let shell = &a.pos[0];
+    let script = completions::script(shell)
+        .ok_or_else(|| format!("unknown shell '{shell}': use bash, zsh, fish or powershell"))?;
+    out!("{script}")?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -987,6 +1313,7 @@ fn run(args: &[String]) -> Result<ExitCode, CliError> {
 fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
     match cmd {
         "scan" => cmd_scan(rest),
+        "history" => cmd_history(rest),
         "size" => cmd_size(rest),
         "explain" => cmd_explain(rest),
         "advise" => cmd_advise(rest),
@@ -1004,6 +1331,7 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
         "check" => cmd_check(rest),
         "adapters" => cmd_adapters(rest),
         "config" => cmd_config(rest),
+        "completions" => cmd_completions(rest),
         "mcp" => {
             let a = parse(rest, &[], &[])?;
             if a.has("help") {
@@ -1014,7 +1342,16 @@ fn run_command(cmd: &str, rest: &[String]) -> Result<ExitCode, CliError> {
             mcp::serve()?;
             Ok(ExitCode::SUCCESS)
         }
-        other => Err(format!("unknown command '{other}'. Run `agentdisk --help`.").into()),
+        other => {
+            let hint = closest(other, completions::command_names());
+            Err(match hint {
+                Some(s) => format!(
+                    "unknown command '{other}'. Did you mean `{s}`? Run `agentdisk --help`."
+                )
+                .into(),
+                None => format!("unknown command '{other}'. Run `agentdisk --help`.").into(),
+            })
+        }
     }
 }
 
@@ -1027,5 +1364,42 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_strings(slice: &[&str]) -> Vec<String> {
+        slice.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn cli_gb_option_accepts_decimals_and_refuses_bad_values() {
+        let args = parse(
+            &to_strings(&["--need", "0.5", "--min-free-gb", "1.5"]),
+            &["need", "min-free-gb"],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(args.gb("need").unwrap(), Some(fit::GIB / 2));
+        assert_eq!(
+            args.gb("min-free-gb").unwrap(),
+            Some(fit::GIB + fit::GIB / 2)
+        );
+
+        let huge = parse(&to_strings(&["--free", "1e30"]), &["free"], &[]).unwrap();
+        assert_eq!(huge.gb("free").unwrap(), Some(u64::MAX));
+
+        for bad in ["-0.5", "nan", "inf", "abc"] {
+            let parsed = parse(&to_strings(&["--need", bad]), &["need"], &[]).unwrap();
+            let err = parsed.gb("need").unwrap_err();
+            assert!(err.contains("--need"), "unexpected error: {err}");
+        }
+
+        // Whole-number counts still reject decimals.
+        let count = parse(&to_strings(&["--worktrees", "0.5"]), &["worktrees"], &[]).unwrap();
+        assert!(count.num("worktrees").is_err());
     }
 }

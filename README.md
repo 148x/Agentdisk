@@ -1,16 +1,16 @@
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="docs/assets/social.jpg" alt="agentdisk — Clear the clutter. Keep the work." width="1000"></a></p>
 <p align="center"><img src="docs/logo.svg" width="60" height="60" alt="agentdisk drive icon"></p>
 <h1 align="center">agentdisk</h1>
-<p align="center">English | <a href="docs/README.es.md">Español</a></p>
+<p align="center">English | <a href="docs/README.es.md">Español</a> | <a href="docs/README.fr.md">Français</a> | <a href="docs/README.de.md">Deutsch</a> | <a href="docs/README.nl.md">Nederlands</a> | <a href="docs/README.pt-BR.md">Português (Brasil)</a> | <a href="docs/README.zh-CN.md">简体中文</a> | <a href="docs/README.ja.md">日本語</a> | <a href="docs/README.ko.md">한국어</a></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/">Website</a> · <a href="https://laaielichter.github.io/Agentdisk/#install">Get agentdisk</a> · <a href="docs/clients.md">Connect your agent</a></p>
-<p align="center"><b>Disk cleanup for AI coding agents, with undo. See what Claude Code, Cursor, Codex and 31 more left on your disk,<br>check if the next worktrees still fit, and get your space back without losing work.</b></p>
+<p align="center"><b>Disk cleanup for AI coding agents, with undo. See what Claude Code, Cursor, Codex and 40 more left on your disk,<br>check if the next worktrees still fit, and get your space back without losing work.</b></p>
 <p align="center">
   <a href="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/laaielichter/Agentdisk/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/laaielichter/Agentdisk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/laaielichter/Agentdisk"></a>
   <a href="LICENSE"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational">
   <a href="docs/clients.md"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8A2BE2"></a>
-  <a href="#supported-agents-and-tools"><img alt="34 agents and tools" src="https://img.shields.io/badge/agents%20and%20tools-34-2b7564"></a>
+  <a href="#supported-agents-and-tools"><img alt="43 agents and tools" src="https://img.shields.io/badge/agents%20and%20tools-43-2b7564"></a>
   <a href="https://github.com/laaielichter/Agentdisk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/laaielichter/Agentdisk?style=social"></a>
 </p>
 <p align="center">
@@ -111,6 +111,16 @@ By hand: take the archive for your system from the
 [Releases page](https://github.com/laaielichter/agentdisk/releases/latest), unpack it and put
 `agentdisk` on your `PATH`. `SHA256SUMS.txt` lists the checksums.
 
+From 0.5.0 every release archive also has a GitHub build attestation that proves it was built by this
+repository's own release workflow. With the [GitHub CLI](https://cli.github.com) installed, check a
+download yourself:
+
+```sh
+gh attestation verify agentdisk-v0.5.0-x86_64-unknown-linux-gnu.tar.gz --repo laaielichter/Agentdisk
+```
+
+The install scripts do not need the GitHub CLI; they keep checking `SHA256SUMS.txt`.
+
 Or build from source with [Rust](https://rustup.rs) 1.82 or newer:
 
 ```sh
@@ -121,17 +131,21 @@ cargo install --locked --path crates/agentdisk-cli
 
 In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works: `agentdisk --version`
 
+On a build server, in a container or on a CI runner, see [docs/servers.md](docs/servers.md) for install
+steps, a complete job example and how to gate a job with `agentdisk fit --need 20`.
+
 ## Commands
 
 | Command | What it does | Changes disk? |
 |---|---|---|
-| `scan [-p dir] [--top N] [--min-mb N] [--full-paths] [--compare file]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows | No |
+| `scan [-p dir] [--agent id]... [--top N] [--min-mb N] [--markdown] [--full-paths] [--compare file] [--save]` | Agent and tool data, worktrees, build folders, and changes since a saved scan. `--top` and `--min-mb` keep only the biggest rows. `--agent` shows only the chosen agents. `--markdown` prints tables with home folders as `~` for sharing. `--save` adds the totals to your history | Only `--save` writes, in agentdisk's own folder |
+| `history [--by week\|month] [--json]` | How disk use developed over saved scans, as a table and a small chart; per-agent totals for the latest period | No |
 | `explain <dir>` | What a folder is, who made it, may it be cleaned, and why | No |
 | `size <dir>` | Size, size on disk, freed if deleted | No |
 | `advise [-p dir]` | Shared stores (pnpm, uv), duplicates, caches, Docker/WSL disks, agent settings | No |
 | `fit [repo] [--worktrees N] [--need GB] [--at dir]` | Will new worktrees, a big install or a build still fit? Exit code 0 yes, 1 no | No |
-| `check [--path dir]` | Fast warning when space is low, on the home drive and the drive you work on, or when worktrees pile up (for hooks) | No |
-| `adapters` | Which agents and tools are known, and found here | No |
+| `check [--path dir] [--strict]` | Fast warning when space is low, on the home drive and the drive you work on, or when worktrees pile up (for hooks). `--strict` exits 1 on a warning | No |
+| `adapters [--found] [--test file]` | Which agents and tools are known, and found here. `--found` lists only those with folders here. `--test` checks one adapter file and shows where its paths lead | No |
 | `plan [-p dir] [--free GB] [--full-paths]` | Saves a cleanup plan; with `--free` just enough for that much space | Writes a plan file |
 | `plans` | Saved plans, newest first, with size and whether they were applied | No |
 | `plans --prune [--older-than DAYS] [--dry-run]` | Removes saved plan files nobody needs: empty, restored and purged plans, and never-applied plans older than 30 days (or DAYS). Never an applied plan. `--dry-run` only lists them | Deletes plan files |
@@ -143,8 +157,11 @@ In a checkout on Windows, `.\scripts\install.ps1` does the same. Check it works:
 
 Redirected and piped `scan` and `plan` tables show full paths. Use `--full-paths` to see the full paths in a terminal too.
 
+Shell completions for bash, zsh, fish and PowerShell: `agentdisk completions bash` prints a script; load it with `source <(agentdisk completions bash)` (or save the output in your shell's completions folder).
+For zsh add `eval "$(agentdisk completions zsh)"` to `~/.zshrc`, below `compinit`, for fish `agentdisk completions fish | source`, and in PowerShell run `agentdisk completions powershell | Out-String | Invoke-Expression`.
+
 Every read command has `--json`. See the [JSON formats and examples](docs/json.md).
-Save your projects folder once with `agentdisk config --init`.
+Save your projects folder once with `agentdisk config --init`. Change one setting with `agentdisk config set min_free_gb 50`; comments and other lines stay as they are. List settings use TOML syntax, for example `agentdisk config set projects '["~/Projects"]'`.
 The fast `check` also uses configured adapter folders and the `min_free_gb` and
 `max_worktrees` warning limits (both default to 20). Its CLI flags override those limits.
 
@@ -169,6 +186,8 @@ The comparison shows changes in free space and summary totals, plus the ten larg
 
 Use `keep = ["{home}/Projects/*/Library"]` in `config.toml` to keep folders visible in scans and out of cleanup. Plans also skip folders inside a kept path and parents that would move a kept folder. Relative keep paths start from the home directory. A saved plan checks the current keep list again when applied. If the configuration or a keep path cannot be read, cleanup skips the candidates and explains why.
 
+Use `skip = ["{home}/Archive"]` in `config.toml` to make scans pass folders by without entering or measuring them. The scan report and JSON say how many were skipped, and `explain` on such a folder says that it is skipped by the configuration.
+
 | Kind | Planned when… | Never when… |
 |---|---|---|
 | Agent worktrees | clean, idle 7+ days, unlocked, commits on a branch | uncommitted or untracked files, ignored files that are not build output (like `.env`), locked, main worktree |
@@ -183,7 +202,9 @@ Branches are always kept. Quarantine sits on the same drive, so `apply` is insta
 `agentdisk mcp` offers read-only tools (`agentdisk_scan`, `agentdisk_explain`, `agentdisk_size`,
 `agentdisk_advise`, `agentdisk_fit`, `agentdisk_check`, `agentdisk_quarantine`) plus `agentdisk_plan`. There is no
 tool to move or delete files. Answers are short by default (the 20 biggest rows), and `json: true` gives the same
-JSON as the command line.
+JSON as the command line. On MCP protocol 2025-06-18 and newer, `agentdisk_fit` and `agentdisk_check` also return
+`structuredContent` matching their `outputSchema`; older clients keep getting text. Clients that support them also get
+progress while a long scan runs, and ready-made prompts such as `why_disk_full` and `will_worktrees_fit`.
 
 **Claude Code plugin** (MCP server + skill + a disk check when a session starts):
 
@@ -201,7 +222,8 @@ the `agentdisk` binary, so [install it](#install) first.
 ## Supported agents and tools
 
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
-Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
+gptme · Letta Code · Claude Squad · Superset · Sculptor · Nimbalyst · Emdash · Tabnine ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
 Hugging Face cache · Godot editor · Playwright · ReversePort
 
@@ -211,7 +233,7 @@ Each one is a small TOML file. Missing one, or a path changed? [Add an adapter](
 
 | | agentdisk | Disk analyzers (WizTree, dua, WinDirStat) | Build cleaners (kondo, npkill) | Agents' own cleanup |
 |---|---|---|---|---|
-| Knows which agent made a folder | Yes, 34 agents and tools | No | No | Only its own |
+| Knows which agent made a folder | Yes, 43 agents and tools | No | No | Only its own |
 | Knows what is safe to delete | Yes, with git checks | No | Build folders only | Its own data |
 | Counts hardlinked bytes once | Yes | Some do | No | — |
 | Undo | Quarantine + restore | No | No | Varies |
@@ -227,6 +249,9 @@ audio and video. The big waste is duplication. `agentdisk advise` points at shar
 copy-on-write clones and the agents' own limits; `agentdisk compact` handles read-mostly folders on Windows.
 
 ## FAQ
+
+**My disk is already full, what now?** See [docs/full-disk.md](docs/full-disk.md) for the short,
+calm order of steps: check, scan, plan --free, apply, purge.
 
 **Will it delete my work?** Not by itself. Scans never write. A plan moves nothing. `apply` needs you
 to type a code and only moves items to quarantine. Only `purge` deletes, and it asks too.

@@ -49,6 +49,15 @@ documented = true
 
 A path segment of exactly `*` matches every sub-folder. `platforms = ["windows"]` limits a path to some systems. The allowed values are `windows`, `macos` and `linux`; any other value is an error. A `kind = "worktree"` path must have a `marker`. When a match is not a checkout itself, its direct sub-folders are used, so `~/.my-agent/worktrees/<id>/<repo>` works too.
 
+## Test it before sharing
+
+Run `agentdisk adapters --test my-agent.toml` before putting the file in your adapters folder
+or opening a pull request. It checks the file, prints the line number of a mistake, expands
+each path on this computer and shows whether it exists and how large it is. It also prints
+hints for things that are easy to miss, such as a missing `documented` or `verified` line, or a
+`regenerable` path named `sessions`. Hints do not make the file invalid: the command exits 0
+for a valid file and 1 for one with mistakes.
+
 ## Classes
 
 - **regenerable**: rebuilt automatically. May be planned for cleanup when idle.

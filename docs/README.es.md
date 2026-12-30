@@ -1,5 +1,4 @@
-<p align="center"><a href="../README.md">English</a> | Español</p>
-<p align="center"><sub>Esta traducción corresponde a la versión 0.4.2 del README en inglés.</sub></p>
+<p align="center"><a href="../README.md">English</a> | Español | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.nl.md">Nederlands</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a></p>
 <p align="center"><a href="https://laaielichter.github.io/Agentdisk/"><img src="assets/social.jpg" alt="agentdisk: despeja el desorden y conserva el trabajo." width="1000"></a></p>
 <p align="center"><img src="logo.svg" width="60" height="60" alt="Ícono de unidad de agentdisk"></p>
 <h1 align="center">agentdisk</h1>
@@ -87,12 +86,12 @@ En Windows, dentro del repositorio, `.\scripts\install.ps1` hace lo mismo. Compr
 
 | Comando | Qué hace | ¿Cambia el disco? |
 |---|---|---|
-| `scan [-p dir] [--top N] [--min-mb N] [--compare archivo]` | Datos de agentes y herramientas, worktrees, carpetas de compilación y cambios desde un análisis guardado | No |
+| `scan [-p dir] [--top N] [--min-mb N] [--markdown] [--compare archivo]` | Datos de agentes y herramientas, worktrees, carpetas de compilación y cambios desde un análisis guardado | No |
 | `explain <dir>` | Qué es una carpeta, quién la creó, si puede limpiarse y por qué | No |
 | `size <dir>` | Tamaño, tamaño en disco y espacio que se liberaría al borrarla | No |
 | `advise [-p dir]` | Almacenes compartidos (pnpm, uv), duplicados, cachés, discos de Docker/WSL y ajustes de agentes | No |
 | `fit [repo] [--worktrees N] [--need GB] [--at dir]` | ¿Caben nuevos worktrees, una instalación grande o una compilación? Código de salida 0 sí, 1 no | No |
-| `check [--path dir]` | Aviso rápido cuando queda poco espacio o se acumulan worktrees (para hooks) | No |
+| `check [--path dir] [--strict]` | Aviso rápido cuando queda poco espacio o se acumulan worktrees (para hooks). `--strict` termina con código 1 si hay un aviso | No |
 | `adapters` | Qué agentes y herramientas reconoce y cuáles encontró aquí | No |
 | `plan [-p dir] [--free GB]` | Guarda un plan de limpieza; con `--free`, solo lo necesario para liberar ese espacio | Escribe un archivo de plan |
 | `plans` | Planes guardados, del más reciente al más antiguo, con su tamaño y estado de aplicación | No |
@@ -102,7 +101,7 @@ En Windows, dentro del repositorio, `.\scripts\install.ps1` hace lo mismo. Compr
 | `compact <dir>` | Compresión WOF de Windows para carpetas que se leen con frecuencia y cambian poco | Comprime |
 | `mcp` | Servidor MCP por stdio | No |
 
-Todos los comandos de solo lectura aceptan `--json`. Guarda una vez la carpeta de tus proyectos con `agentdisk config --init`.
+Todos los comandos de solo lectura aceptan `--json`. Guarda una vez la carpeta de tus proyectos con `agentdisk config --init` y cambia un ajuste con `agentdisk config set min_free_gb 50`.
 El comando rápido `check` también usa las carpetas de adaptadores configuradas y los límites de aviso `min_free_gb` y
 `max_worktrees` (ambos tienen un valor predeterminado de 20). Sus opciones de CLI tienen prioridad sobre esos límites.
 
@@ -139,7 +138,8 @@ el binario `agentdisk`, así que primero [instálalo](#instalación).
 ## Agentes y herramientas compatibles
 
 Claude Code · Cursor · OpenAI Codex · GitHub Copilot · Gemini CLI · Google Antigravity · Cline · Roo Code · Kilo Code ·
-Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code ·
+Windsurf · Kiro · OpenCode · Amp · Factory Droid · Aider · Zed · Continue · Crush · goose · Qwen Code · Kimi Code · Rovo Dev CLI ·
+gptme · Letta Code · Claude Squad · Superset · Sculptor · Nimbalyst · Emdash · Tabnine ·
 Mistral Vibe · OpenHands · OpenClaw · Hermes Agent · pi · Conductor · Vibe Kanban · Ollama · LM Studio ·
 caché de Hugging Face · editor Godot · Playwright · ReversePort
 
@@ -149,7 +149,7 @@ Cada uno tiene un archivo TOML pequeño. ¿Falta alguno o cambió una ruta? [Agr
 
 | | agentdisk | Analizadores de disco (WizTree, dua, WinDirStat) | Limpiadores de compilación (kondo, npkill) | Limpieza propia de los agentes |
 |---|---|---|---|---|
-| Sabe qué agente creó una carpeta | Sí, 34 agentes y herramientas | No | No | Solo la propia |
+| Sabe qué agente creó una carpeta | Sí, 43 agentes y herramientas | No | No | Solo la propia |
 | Sabe qué es seguro borrar | Sí, con comprobaciones de Git | No | Solo carpetas de compilación | Solo sus propios datos |
 | Cuenta los bytes enlazados físicamente una sola vez | Sí | Algunos | No | — |
 | Opción de deshacer | Cuarentena + restauración | No | No | Depende |

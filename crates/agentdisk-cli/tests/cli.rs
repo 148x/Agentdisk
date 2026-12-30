@@ -275,6 +275,94 @@ fn subcommand_help_explains_each_command() {
 }
 
 #[test]
+fn completions_cover_commands_and_reject_unknown_shells() {
+    let h = tmp("completions");
+    let (code, out, err) = run(&h, &["completions", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("agentdisk completions <bash|zsh|fish|powershell>"));
+
+    for (shell, marker) in [
+        ("bash", "-F _agentdisk agentdisk"),
+        ("zsh", "#compdef agentdisk"),
+        ("fish", "complete -c agentdisk"),
+        ("powershell", "Register-ArgumentCompleter"),
+    ] {
+        let (code, out, err) = run(&h, &["completions", shell]);
+        assert_eq!(code, 0, "{shell}: {err}");
+        assert!(out.contains(marker), "{shell}: missing {marker}");
+        for command in [
+            "scan",
+            "size",
+            "explain",
+            "advise",
+            "fit",
+            "check",
+            "adapters",
+            "plan",
+            "plans",
+            "quarantine",
+            "apply",
+            "restore",
+            "purge",
+            "compact",
+            "mcp",
+            "config",
+            "completions",
+        ] {
+            assert!(out.contains(command), "{shell}: missing {command}");
+        }
+        assert!(out.contains("free"), "{shell}: missing free option");
+        assert!(out.contains("depth"), "{shell}: missing depth option");
+    }
+
+    let (code, out, err) = run(&h, &["completions"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("usage: agentdisk completions"), "{err}");
+
+    let (code, out, err) = run(&h, &["completions", "tcsh"]);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert!(err.contains("unknown shell 'tcsh'"), "{err}");
+
+    fs::remove_dir_all(&h).unwrap();
+}
+
+/// The help of a command and its completions must name the same options, so a new
+/// option cannot be forgotten in one of them.
+#[test]
+fn completions_have_every_option_of_the_help() {
+    let h = tmp("completions-help");
+    let (_, fish, _) = run(&h, &["completions", "fish"]);
+    for command in [
+        "scan", "history", "size", "explain", "advise", "fit", "check", "adapters", "plan",
+        "plans", "apply", "restore", "purge", "compact", "config",
+    ] {
+        let (_, help, _) = run(&h, &[command, "--help"]);
+        let usage = help.split("\n\n").next().unwrap();
+        let start = format!("complete -c agentdisk -n '__fish_seen_subcommand_from {command}'");
+        let lines: Vec<&str> = fish.lines().filter(|l| l.starts_with(&start)).collect();
+        for (at, _) in usage.match_indices("--") {
+            let rest = &usage[at + 2..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_lowercase() && c != '-')
+                .unwrap_or(rest.len());
+            let (name, after) = rest.split_at(end);
+            let line = lines
+                .iter()
+                .find(|l| l.contains(&format!(" -l {name} ")))
+                .unwrap_or_else(|| panic!("{command}: --{name} is missing from the completions"));
+            // `--top N` and `--at <dir>` take a value, `[--json]` does not.
+            let valued = after
+                .strip_prefix(' ')
+                .is_some_and(|v| v.starts_with(|c: char| c == '<' || c.is_ascii_alphanumeric()));
+            assert_eq!(line.contains(" -r"), valued, "{command}: --{name}");
+        }
+    }
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn redirected_scan_and_plan_show_full_paths() {
     let h = tmp("full-paths");
     let project = h.join("prefix-that-must-remain-in-the-table-for-a-long-project-name");
@@ -324,6 +412,52 @@ fn help_routes_to_subcommands_and_version_rejects_arguments() {
         assert!(err.contains("unexpected argument 'unused'"), "{err}");
     }
     assert!(!h.join("agentdisk").exists());
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn typos_get_a_close_suggestion() {
+    let h = tmp("typo-suggest");
+    let (code, out, err) = run(&h, &["sacn"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("Did you mean `scan`"), "{err}");
+    let (code, _, err) = run(&h, &["scan", "--jsno"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("unknown option '--jsno'"), "{err}");
+    assert!(err.contains("Did you mean '--json'"), "{err}");
+    let (code, _, err) = run(&h, &["frobnicate"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("unknown command 'frobnicate'"), "{err}");
+    assert!(!err.contains("Did you mean"), "{err}");
+    let (code, _, err) = run(&h, &["scan", "--bogus"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(!err.contains("Did you mean"), "{err}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn measurement_progress_is_silent_when_stderr_is_piped() {
+    let h = tmp("no-progress");
+    let p = h.join("proj");
+    fs::create_dir_all(p.join("node_modules")).unwrap();
+    fs::write(p.join("package.json"), "{}").unwrap();
+    fs::write(p.join("package-lock.json"), "{}").unwrap();
+    fs::write(p.join("node_modules/x"), "data").unwrap();
+    let folder = p.to_str().unwrap();
+    for args in [
+        vec!["scan", "-p", folder, "--no-agents"],
+        vec!["scan", "-p", folder, "--no-agents", "--json"],
+        vec!["plan", "-p", folder, "--no-agents"],
+        vec!["advise", "-p", folder, "--no-agents"],
+        vec!["fit", folder, "--worktrees", "0", "--min-free-gb", "0"],
+    ] {
+        let out = bin(&h).args(&args).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {err}");
+        assert!(!err.contains("Measuring"), "{args:?}: {err}");
+        assert!(!out.stdout.is_empty(), "{args:?}: empty stdout");
+    }
     fs::remove_dir_all(h).unwrap();
 }
 
@@ -434,6 +568,64 @@ fn config_init_writes_once_and_then_reads_cleanly() {
 }
 
 #[test]
+fn config_set_changes_one_line_and_refuses_bad_input() {
+    let h = tmp("config-set");
+    let config = h.join("agentdisk/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let before =
+        "# keep this comment\nunknown = true\nmin_free_gb = 20  # low space\nworktree_days = 3\n";
+    fs::write(&config, before).unwrap();
+
+    let (code, out, err) = run(&h, &["config", "set", "min_free_gb", "50"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("min_free_gb") && out.contains("50"), "{out}");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "# keep this comment\nunknown = true\nmin_free_gb = 50  # low space\nworktree_days = 3\n"
+    );
+    let (code, out, err) = run(&h, &["config"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("min_free_gb = 50"), "{out}");
+
+    let untouched = fs::read(&config).unwrap();
+    for args in [
+        &["config", "set", "nope", "1"][..],
+        &["config", "set", "min_free_gb", "soon"][..],
+        &["config", "set", "min_free_gb"][..],
+        &["config", "set", "min_free_gb", "1", "extra"][..],
+    ] {
+        let (code, _, err) = run(&h, args);
+        assert_eq!(code, 2, "{args:?}: {err}");
+        assert!(!err.is_empty(), "{args:?}");
+        assert_eq!(fs::read(&config).unwrap(), untouched, "{args:?}");
+    }
+    assert_eq!(fs::read_dir(config.parent().unwrap()).unwrap().count(), 1);
+
+    let (code, out, err) = run(&h, &["config", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("config set"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn config_set_creates_a_missing_file_and_keeps_a_commented_key() {
+    let h = tmp("config-set-new");
+    let (code, _, err) = run(&h, &["config", "set", "min_free_gb", "50"]);
+    assert_eq!(code, 0, "{err}");
+    let config = h.join("agentdisk/config.toml");
+    assert_eq!(fs::read_to_string(&config).unwrap(), "min_free_gb = 50\n");
+
+    fs::write(&config, "# min_free_gb = 99\n# another comment\n").unwrap();
+    let (code, _, err) = run(&h, &["config", "set", "min_free_gb", "7"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "# min_free_gb = 99\n# another comment\nmin_free_gb = 7\n"
+    );
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn quarantine_cli_lists_empty_and_populated_quarantine() {
     let h = tmp("quarantine-cli");
     let (code, out, err) = run(&h, &["quarantine"]);
@@ -473,6 +665,73 @@ fn config_reads_bom_prefixed_file() {
 }
 
 #[test]
+fn scan_markdown_hides_home_and_escapes_pipes() {
+    let h = tmp("scan-markdown");
+    // Windows does not allow "|" in a name; the unit test covers the escaping there.
+    let (name, shown) = if cfg!(windows) {
+        ("my project", "my project")
+    } else {
+        ("my|project", "my\\|project")
+    };
+    let project = h.join(name);
+    let output = project.join("node_modules");
+    fs::create_dir_all(&output).unwrap();
+    fs::write(project.join("package.json"), "{}").unwrap();
+    fs::write(output.join("fixture"), "data").unwrap();
+    let home = agentdisk_core::paths::display(&agentdisk_core::paths::canon(&h));
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            project.to_str().unwrap(),
+            "--no-agents",
+            "--markdown",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"),
+        "{out}"
+    );
+    assert!(out.contains(shown), "{out}");
+    assert!(out.contains('~'), "{out}");
+    assert!(!out.contains(&home), "{out}");
+
+    // Warnings and the changes since a saved scan do not give the home folder away either.
+    let (code, saved, err) = run(&h, &["scan", "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let before = h.join("before.json");
+    fs::write(&before, saved).unwrap();
+    let missing = h.join("no-such-folder");
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            project.to_str().unwrap(),
+            "-p",
+            missing.to_str().unwrap(),
+            "--no-agents",
+            "--markdown",
+            "--compare",
+            before.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("no-such-folder"), "{out}");
+    assert!(out.contains("```text\nCHANGES since"), "{out}");
+    assert!(!out.contains(&home), "{out}");
+    assert!(!out.contains(h.to_str().unwrap()), "{out}");
+
+    let (code, out, err) = run(&h, &["scan", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--markdown"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn scan_finds_fake_agent_data_and_is_read_only() {
     let h = tmp("scan");
     fs::create_dir_all(h.join(".claude/projects/x")).unwrap();
@@ -495,6 +754,196 @@ fn scan_finds_fake_agent_data_and_is_read_only() {
     let (code, text, _) = run(&h, &["scan"]);
     assert_eq!(code, 0);
     assert!(text.contains("Claude Code"));
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn scan_agent_limits_data_and_worktrees_and_rejects_unknown_ids() {
+    let h = tmp("scan-agent");
+    fs::create_dir_all(h.join(".claude/projects/x")).unwrap();
+    fs::write(h.join(".claude/projects/x/s.jsonl"), vec![b'x'; 4096]).unwrap();
+    fs::create_dir_all(h.join(".cursor/projects")).unwrap();
+    fs::write(h.join(".cursor/projects/t.json"), b"{}").unwrap();
+    fs::create_dir_all(h.join(".codex/worktrees/demo")).unwrap();
+    fs::write(h.join(".codex/worktrees/demo/file"), b"data").unwrap();
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "claude-code", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(&out).unwrap();
+    let agents = v.get("agents").unwrap().as_arr().unwrap();
+    assert!(!agents.is_empty(), "{out}");
+    assert!(agents
+        .iter()
+        .all(|a| a.get("adapter").unwrap().as_str() == Some("claude-code")));
+    assert!(
+        v.get("worktrees").unwrap().as_arr().unwrap().is_empty(),
+        "{out}"
+    );
+    assert_eq!(
+        v.get("summary")
+            .unwrap()
+            .get("worktree_bytes")
+            .unwrap()
+            .as_u64(),
+        Some(0)
+    );
+    assert_eq!(v.get("schema_version").unwrap().as_u64(), Some(1));
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "codex", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(&out).unwrap();
+    let worktrees = v.get("worktrees").unwrap().as_arr().unwrap();
+    assert_eq!(worktrees.len(), 1, "{out}");
+    assert_eq!(worktrees[0].get("agent").unwrap().as_str(), Some("codex"));
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "--agent",
+            "claude-code",
+            "--agent",
+            "cursor",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(&out).unwrap();
+    let ids: Vec<&str> = v
+        .get("agents")
+        .unwrap()
+        .as_arr()
+        .unwrap()
+        .iter()
+        .map(|a| a.get("adapter").unwrap().as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&"claude-code") && ids.contains(&"cursor"),
+        "{ids:?}"
+    );
+    assert!(!ids.contains(&"codex"), "{ids:?}");
+    assert!(
+        v.get("worktrees").unwrap().as_arr().unwrap().is_empty(),
+        "{out}"
+    );
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "codex"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("demo"), "{out}");
+    assert!(!out.contains("Claude Code"), "{out}");
+
+    let (code, out, err) = run(&h, &["scan", "--agent", "nope"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("unknown agent 'nope'"), "{err}");
+    assert!(
+        err.contains("claude-code") && err.contains("codex"),
+        "{err}"
+    );
+
+    let (code, out, err) = run(&h, &["scan", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--agent"), "{out}");
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn skip_config_leaves_folders_out_of_scans_and_explains_them() {
+    let h = tmp("skip-config");
+    let projects = h.join("projects");
+    for name in ["keepme", "archive"] {
+        let project = projects.join(name);
+        fs::create_dir_all(project.join("node_modules/dep")).unwrap();
+        fs::write(project.join("package.json"), "{}").unwrap();
+        fs::write(project.join("node_modules/dep/file"), vec![b'x'; 4096]).unwrap();
+    }
+    let archive = projects.join("archive");
+    fs::create_dir_all(h.join("agentdisk")).unwrap();
+    fs::write(
+        h.join("agentdisk/config.toml"),
+        format!(
+            "skip = [\"{}\"]\n",
+            agentdisk_core::paths::slashed(&agentdisk_core::paths::canon(&archive))
+        ),
+    )
+    .unwrap();
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            projects.to_str().unwrap(),
+            "--no-agents",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let report = agentdisk_core::json::parse(&out).unwrap();
+    let builds = report.get("build_folders").unwrap().as_arr().unwrap();
+    assert_eq!(builds.len(), 1, "{out}");
+    assert!(builds[0]
+        .get("path")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .contains("keepme"));
+    assert_eq!(report.get("skipped_folders").unwrap().as_u64(), Some(1));
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "scan",
+            "-p",
+            projects.to_str().unwrap(),
+            "-p",
+            archive.to_str().unwrap(),
+            "--no-agents",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Skipped 1 folder listed under skip in config.toml."),
+        "{out}"
+    );
+    assert!(!out.contains("archive"), "{out}");
+    assert!(out.contains("keepme"), "{out}");
+
+    for path in [&archive, &archive.join("node_modules")] {
+        let (code, out, err) = run(&h, &["explain", path.to_str().unwrap(), "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let explained = agentdisk_core::json::parse(&out).unwrap();
+        assert_eq!(
+            explained.get("verdict").unwrap().as_str(),
+            Some("keep"),
+            "{out}"
+        );
+        assert!(
+            explained
+                .get("reason")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .contains("skip"),
+            "{out}"
+        );
+        assert!(out.contains("Skipped by the skip list"), "{out}");
+        let (code, out, err) = run(&h, &["explain", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("Skipped by the skip list"), "{out}");
+        assert!(out.contains("Verdict: keep"), "{out}");
+    }
+
+    fs::write(h.join("agentdisk/config.toml"), "skip = 5\n").unwrap();
+    let (code, out, err) = run(
+        &h,
+        &["scan", "-p", projects.to_str().unwrap(), "--no-agents"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("config.toml: skip must be a list of folders"),
+        "{err}"
+    );
     fs::remove_dir_all(&h).unwrap();
 }
 
@@ -1872,6 +2321,41 @@ fn mcp_explain_and_advise_return_cli_json() {
 }
 
 #[test]
+fn mcp_progress_messages_only_when_asked() {
+    use std::io::Write;
+    let h = tmp("mcp-progress");
+    let mut child = bin(&h)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"t","version":"1"}}}}}}"#).unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"agentdisk_check","arguments":{{}},"_meta":{{"progressToken":7}}}}}}"#).unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"agentdisk_check","arguments":{{}}}}}}"#).unwrap();
+    }
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    for l in &lines {
+        agentdisk_core::json::parse(l).unwrap();
+    }
+    // initialize reply, progress 0, progress 1, result, result (no progress for call 3)
+    assert_eq!(lines.len(), 5, "{text}");
+    assert!(
+        lines[1].contains("notifications/progress") && lines[1].contains("\"progressToken\":7")
+    );
+    assert!(lines[2].contains("notifications/progress"));
+    assert!(lines[3].contains("\"id\":2") && lines[3].contains("result"));
+    assert!(lines[4].contains("\"id\":3") && lines[4].contains("result"));
+    assert!(!lines[4].contains("notifications/progress"));
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
 fn mcp_over_stdio() {
     use std::io::Write;
     let h = tmp("mcp");
@@ -1963,6 +2447,118 @@ fn playwright_relative_downloads_stay_out_of_build_plans() {
 }
 
 #[test]
+fn adapters_found_lists_only_agents_present() {
+    let h = tmp("adapters-found");
+    let run_clean = |args: &[&str]| {
+        let out = bin(&h)
+            .env_remove("OLLAMA_MODELS")
+            .env_remove("PLAYWRIGHT_BROWSERS_PATH")
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, out, err) = run_clean(&["adapters", "--found"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("No known agents"), "{out}");
+    let (code, out, _) = run_clean(&["adapters", "--found", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.trim(), "[]");
+
+    fs::create_dir_all(h.join(".claude").join("projects")).unwrap();
+    let (code, out, err) = run_clean(&["adapters", "--found"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Claude Code"), "{out}");
+    assert!(!out.contains("Cursor"), "{out}");
+    let (code, out, _) = run_clean(&["adapters", "--found", "--json"]);
+    assert_eq!(code, 0);
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    let arr = v.as_arr().unwrap();
+    assert!(
+        arr.iter()
+            .any(|a| a.get("id").and_then(|x| x.as_str()) == Some("claude-code")),
+        "{out}"
+    );
+    assert!(
+        arr.iter().all(|a| a
+            .get("paths")
+            .unwrap()
+            .as_arr()
+            .unwrap()
+            .iter()
+            .any(|p| p.get("found").and_then(|x| x.as_bool()) == Some(true))),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn check_mentions_ready_quarantine_in_text_json_and_quiet() {
+    let h = tmp("check-quarantine");
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let write_plan = |plan: &str, moved_at: u64, bytes: u64| {
+        let qdir = h.join("agentdisk").join("quarantine").join(plan);
+        let item = qdir.join("item");
+        fs::create_dir_all(&item).unwrap();
+        let path = item.display().to_string().replace('\\', "/");
+        let journal = format!(
+            "[{{\"original\":\"C:/x/item\",\"quarantine\":\"{path}\",\"kind\":\"build-folder\",\"bytes\":{bytes},\"moved_at\":{moved_at},\"state\":\"quarantined\"}}]"
+        );
+        fs::write(qdir.join("journal.json"), journal).unwrap();
+    };
+
+    let (code, out, err) = run(&h, &["check", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert_eq!(
+        v.get("quarantine_ready_bytes").and_then(|x| x.as_u64()),
+        Some(0),
+        "{out}"
+    );
+    let (_, out, _) = run(&h, &["check"]);
+    assert!(!out.contains("Quarantine holds"), "{out}");
+
+    // A young quarantine does not count as ready.
+    write_plan("20260102-young", now - 60, 500);
+    let (_, out, _) = run(&h, &["check", "--json"]);
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert_eq!(
+        v.get("quarantine_ready_bytes").and_then(|x| x.as_u64()),
+        Some(0),
+        "{out}"
+    );
+
+    // Items older than 7 days are reported in JSON, text and --quiet.
+    write_plan("20260101-old", now - 8 * 86_400, 1000);
+    let (code, out, err) = run(&h, &["check", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert_eq!(
+        v.get("quarantine_ready_bytes").and_then(|x| x.as_u64()),
+        Some(1000),
+        "{out}"
+    );
+    let warnings = v.get("warnings").unwrap().as_arr().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("Quarantine holds")),
+        "{out}"
+    );
+    let (_, out, _) = run(&h, &["check", "--quiet"]);
+    assert!(out.contains("Quarantine holds"), "{out}");
+    assert!(out.contains("purge"), "{out}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn adapters_and_check() {
     let h = tmp("adapters");
     let (code, out, _) = run(&h, &["adapters"]);
@@ -1971,6 +2567,86 @@ fn adapters_and_check() {
     let (code, out, _) = run(&h, &["check", "--json"]);
     assert_eq!(code, 0);
     agentdisk_core::json::parse(out.trim()).unwrap();
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn adapters_test_reports_valid_hints_and_errors() {
+    let h = tmp("adapter-test");
+    fs::create_dir_all(h.join(".my-agent/sessions")).unwrap();
+    fs::write(h.join(".my-agent/sessions/log"), vec![b'x'; 4096]).unwrap();
+
+    let good = h.join("good.toml");
+    fs::write(
+        &good,
+        r#"id = "my-agent"
+name = "My Agent"
+vendor = "Example Inc."
+verified = "2026-12 on Linux"
+
+[[path]]
+id = "sessions"
+path = "{home}/.my-agent/sessions"
+class = "user-data"
+documented = true
+"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["adapters", "--test", good.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("valid") && out.contains("My Agent"), "{out}");
+    assert!(out.contains("sessions") && out.contains("KiB"), "{out}");
+    assert!(out.contains(".my-agent"), "{out}");
+    assert!(!out.contains("Hints"), "{out}");
+
+    let hinted = h.join("hinted.toml");
+    fs::write(
+        &hinted,
+        r#"id = "hint-agent"
+name = "Hint Agent"
+
+[[path]]
+id = "sessions"
+path = "{home}/.my-agent/sessions"
+class = "regenerable"
+"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["adapters", "--test", hinted.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("valid"), "{out}");
+    assert!(out.contains("No `verified` line"), "{out}");
+    assert!(out.contains("has no `documented` line"), "{out}");
+    assert!(out.contains("marked regenerable"), "{out}");
+
+    let broken = h.join("broken.toml");
+    fs::write(
+        &broken,
+        r#"id = "broken"
+name = "Broken"
+
+[[path]]
+id = "sessions"
+path = "{home}/.my-agent/sessions"
+kind = "weird"
+class = "user-data"
+"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&h, &["adapters", "--test", broken.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("line 7"), "{err}");
+    assert!(err.contains("unknown kind 'weird'"), "{err}");
+
+    let (code, out, err) = run(&h, &["adapters", "--test", "does-not-exist.toml"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("does-not-exist.toml"), "{err}");
+
+    let (code, out, err) = run(&h, &["adapters", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--test <file>"), "{out}");
     fs::remove_dir_all(&h).unwrap();
 }
 
@@ -2059,6 +2735,59 @@ fn check_uses_configured_adapters_and_thresholds_with_flag_overrides() {
         1,
         "check must not write"
     );
+    fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn check_strict_turns_warnings_into_exit_code_one() {
+    let h = configured_check_home("check-strict");
+    let (code, out, err) = run(&h, &["check", "--strict"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("agentdisk: "), "{out}");
+
+    let no_warnings = [
+        "check",
+        "--strict",
+        "--min-free-gb",
+        "0",
+        "--max-worktrees",
+        "2",
+    ];
+    let (code, out, err) = run(&h, &no_warnings);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("agentdisk: OK"), "{out}");
+
+    let (code, out, err) = run(&h, &["check", "--strict", "--json"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let health = agentdisk_core::json::parse(out.trim()).unwrap();
+    assert!(!health.get("warnings").unwrap().as_arr().unwrap().is_empty());
+
+    let (code, out, err) = run(&h, &["check", "--strict", "--quiet"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("agentdisk: ") && err.is_empty(), "{out}{err}");
+
+    let (code, out, err) = run(
+        &h,
+        &[
+            "check",
+            "--strict",
+            "--quiet",
+            "--min-free-gb",
+            "0",
+            "--max-worktrees",
+            "2",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.is_empty() && err.is_empty(), "{out}{err}");
+
+    let (code, _, err) = run(&h, &["check", "--strict", "--bogus"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unknown option"), "{err}");
+
+    let (code, out, err) = run(&h, &["check", "--help"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("--strict") && out.contains("exits 1"), "{out}");
     fs::remove_dir_all(&h).unwrap();
 }
 
@@ -2587,6 +3316,27 @@ fn plan_without_scan_warnings_keeps_its_empty_message() {
     fs::remove_dir_all(&h).unwrap();
 }
 
+fn jj_available() -> bool {
+    Command::new("jj")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn jj_command(home: &Path) -> Command {
+    let mut c = Command::new("jj");
+    c.env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("JJ_USER", "Agentdisk Test")
+        .env("JJ_EMAIL", "test@example.com")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null());
+    c
+}
+
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .arg("-C")
@@ -2642,6 +3392,290 @@ fn worktrees_one_level_deeper_are_listed_once() {
     let count = parse(&out).unwrap();
     let count = count.get("agent_worktrees").unwrap().get("OpenAI Codex");
     assert_eq!(count.and_then(Value::as_u64), Some(2));
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn jj_workspaces_are_listed_explained_and_never_planned() {
+    use agentdisk_core::json::{parse, Value};
+    use agentdisk_core::paths::{canon, display};
+
+    let h = tmp("jj-workspaces");
+    let projects = h.join("projects");
+    let main = projects.join("main");
+    let linked = projects.join("linked");
+    fs::create_dir_all(main.join(".jj/repo")).unwrap();
+    fs::write(main.join("work.txt"), vec![b'a'; 4096]).unwrap();
+    fs::create_dir_all(linked.join(".jj")).unwrap();
+    fs::write(linked.join(".jj/repo"), "../../main/.jj/repo\n").unwrap();
+    fs::write(linked.join("work.txt"), vec![b'b'; 4096]).unwrap();
+    let main_path = display(&canon(&main));
+    let linked_path = display(&canon(&linked));
+    let project_list = projects.to_str().unwrap();
+    let before = files_under(&projects);
+
+    let (code, out, err) = run(&h, &["scan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let report = parse(&out).unwrap();
+    let list = report.get("worktrees").unwrap().as_arr().unwrap();
+    // The main workspace is the repository itself, so it is not a row.
+    assert_eq!(list.len(), 1, "{out}");
+    let path = &linked_path;
+    {
+        let item = list
+            .iter()
+            .find(|w| w.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("missing jj workspace {path}: {out}"));
+        assert_eq!(item.get("jj").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            item.get("repo").and_then(Value::as_str),
+            Some(main_path.as_str())
+        );
+        assert_eq!(item.get("agent").and_then(Value::as_str), Some("jj"));
+        assert_eq!(item.get("head").and_then(Value::as_str), None);
+        assert_eq!(item.get("branch").and_then(Value::as_str), None);
+        assert_eq!(item.get("dirty_files").and_then(Value::as_u64), None);
+        assert_eq!(item.get("locked").and_then(Value::as_bool), Some(false));
+        assert_eq!(item.get("prunable").and_then(Value::as_bool), Some(false));
+        assert_eq!(item.get("orphan").and_then(Value::as_bool), Some(false));
+        let totals = item.get("totals").unwrap();
+        assert!(
+            totals.get("logical_bytes").and_then(Value::as_u64) >= Some(4096),
+            "{totals:?}"
+        );
+        assert!(
+            totals
+                .get("allocated_bytes")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0),
+            "{totals:?}"
+        );
+    }
+
+    let (code, text, err) = run(
+        &h,
+        &["scan", "-p", project_list, "--no-agents", "--full-paths"],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(text.contains("WORKTREES (1)"), "{text}");
+    assert_eq!(text.matches("jj workspace").count(), 1, "{text}");
+    assert!(text.contains(&linked_path), "{text}");
+
+    for path in [&main_path, &linked_path] {
+        let (code, out, err) = run(&h, &["explain", path, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let e = parse(&out).unwrap();
+        assert_eq!(e.get("owner").and_then(Value::as_str), Some("jj"), "{out}");
+        assert_eq!(
+            e.get("verdict").and_then(Value::as_str),
+            Some("keep"),
+            "{out}"
+        );
+        assert_eq!(
+            e.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED),
+            "{out}"
+        );
+        let facts: Vec<&str> = e
+            .get("facts")
+            .unwrap()
+            .as_arr()
+            .unwrap()
+            .iter()
+            .map(|f| f.as_str().unwrap())
+            .collect();
+        assert!(
+            facts.contains(&"This is a Jujutsu (jj) workspace."),
+            "{facts:?}"
+        );
+        assert!(
+            facts.contains(&format!("Repository: {main_path}").as_str()),
+            "{facts:?}"
+        );
+    }
+    let (code, text, err) = run(&h, &["explain", &main_path]);
+    assert_eq!(code, 0, "{err}");
+    assert!(text.contains("This is a Jujutsu (jj) workspace."), "{text}");
+    assert!(text.contains(agentdisk_core::jj::NEVER_PLANNED), "{text}");
+    assert!(text.contains("Verdict: keep"), "{text}");
+
+    let inner = linked.join("work.txt");
+    let (code, out, err) = run(&h, &["explain", inner.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let e = parse(&out).unwrap();
+    assert_eq!(
+        e.get("verdict").and_then(Value::as_str),
+        Some("keep"),
+        "{out}"
+    );
+    let facts: Vec<&str> = e
+        .get("facts")
+        .unwrap()
+        .as_arr()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
+    assert!(
+        facts.contains(&format!("Inside the Jujutsu (jj) workspace {linked_path}.").as_str()),
+        "{facts:?}"
+    );
+    assert!(
+        !h.join("agentdisk").exists(),
+        "scan and explain must not write"
+    );
+
+    let (code, out, err) = run(&h, &["plan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let plan = parse(&out).unwrap();
+    assert!(
+        plan.get("items").unwrap().as_arr().unwrap().is_empty(),
+        "{out}"
+    );
+    let skipped = plan.get("skipped").unwrap().as_arr().unwrap();
+    let path = &linked_path;
+    {
+        let item = skipped
+            .iter()
+            .find(|s| s.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("jj workspace not skipped: {out}"));
+        assert_eq!(
+            item.get("label").and_then(Value::as_str),
+            Some("jj workspace main")
+        );
+        assert_eq!(
+            item.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED)
+        );
+        assert!(
+            item.get("bytes")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0),
+            "{item:?}"
+        );
+    }
+    let hints = plan.get("hints").unwrap().as_arr().unwrap();
+    assert!(
+        hints
+            .iter()
+            .all(|hint| !hint.as_str().is_some_and(|s| s.contains("worktree prune"))),
+        "{hints:?}"
+    );
+
+    let (code, text, err) = run(&h, &["plan", "-p", project_list, "--no-agents"]);
+    assert_eq!(code, 0, "{text}{err}");
+    assert!(text.contains("SKIPPED (1)"), "{text}");
+    assert_eq!(text.matches("jj workspace main").count(), 1, "{text}");
+    assert!(text.contains(agentdisk_core::jj::NEVER_PLANNED), "{text}");
+    assert!(!text.contains("worktree prune"), "{text}");
+    assert_eq!(
+        files_under(&projects),
+        before,
+        "commands changed project files"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn jj_workspaces_from_real_jj_are_scanned() {
+    use agentdisk_core::json::{parse, Value};
+    use agentdisk_core::paths::{canon, display};
+
+    if !jj_available() {
+        return;
+    }
+    let h = tmp("jj-real");
+    let projects = h.join("projects");
+    let main = projects.join("main");
+    fs::create_dir_all(&projects).unwrap();
+    let mut init = jj_command(&h);
+    init.args(["git", "init"]).arg(&main);
+    let out = init.output().unwrap();
+    if !out.status.success() {
+        let _ = fs::remove_dir_all(&main);
+        let mut init = jj_command(&h);
+        init.args(["init", "--git"]).arg(&main);
+        let out = init.output().unwrap();
+        assert!(
+            out.status.success(),
+            "jj init failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    fs::write(main.join("work.txt"), "main\n").unwrap();
+    let linked = projects.join("linked");
+    let mut add = jj_command(&h);
+    add.current_dir(&main)
+        .args(["workspace", "add"])
+        .arg(&linked);
+    let out = add.output().unwrap();
+    assert!(
+        out.status.success(),
+        "jj workspace add failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::write(linked.join("work.txt"), "linked\n").unwrap();
+
+    let mut root = jj_command(&h);
+    root.current_dir(&linked).args(["workspace", "root"]);
+    if let Ok(out) = root.output() {
+        if out.status.success() {
+            let reported = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            assert_eq!(canon(Path::new(&reported)), canon(&linked));
+        }
+    }
+
+    let main_path = display(&canon(&main));
+    let linked_path = display(&canon(&linked));
+    let project_list = projects.to_str().unwrap();
+    let (code, out, err) = run(&h, &["scan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let report = parse(&out).unwrap();
+    let list = report.get("worktrees").unwrap().as_arr().unwrap();
+    // The main workspace is the repository itself, so it is not a row.
+    assert_eq!(list.len(), 1, "{out}");
+    let path = &linked_path;
+    {
+        let item = list
+            .iter()
+            .find(|w| w.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("missing jj workspace {path}: {out}"));
+        assert_eq!(item.get("jj").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            item.get("repo").and_then(Value::as_str),
+            Some(main_path.as_str())
+        );
+        assert_eq!(item.get("agent").and_then(Value::as_str), Some("jj"));
+
+        let (code, out, err) = run(&h, &["explain", path, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let e = parse(&out).unwrap();
+        assert_eq!(
+            e.get("verdict").and_then(Value::as_str),
+            Some("keep"),
+            "{out}"
+        );
+        assert_eq!(
+            e.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED),
+            "{out}"
+        );
+    }
+    let (code, out, err) = run(&h, &["plan", "-p", project_list, "--no-agents", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let plan = parse(&out).unwrap();
+    let skipped = plan.get("skipped").unwrap().as_arr().unwrap();
+    let path = &linked_path;
+    {
+        let item = skipped
+            .iter()
+            .find(|s| s.get("path").and_then(Value::as_str) == Some(path.as_str()))
+            .unwrap_or_else(|| panic!("jj workspace not skipped: {out}"));
+        assert_eq!(
+            item.get("reason").and_then(Value::as_str),
+            Some(agentdisk_core::jj::NEVER_PLANNED)
+        );
+    }
     fs::remove_dir_all(h).unwrap();
 }
 
@@ -2887,7 +3921,14 @@ fn mcp_tools_answer_short_and_in_json() {
     assert!(json[3].get("reclaimable_bytes").is_some());
     assert!(json[4].get("other_drives").is_some());
     assert!(json[5].get("goal").is_some());
-    assert!(answers[6].0 && answers[6].1.contains("'free_gb' must be a whole number"));
+    assert!(
+        answers[6].0
+            && answers[6]
+                .1
+                .contains("'free_gb' must be a non-negative number"),
+        "{:?}",
+        answers[6]
+    );
     assert!(answers[7].0 && answers[7].1.contains("'path' must be a folder path"));
     fs::remove_dir_all(h).unwrap();
 }
@@ -2909,6 +3950,88 @@ fn explain_names_a_shared_package_cache_and_its_cleanup() {
         "{text}"
     );
     assert!(text.contains("Verdict: keep"), "{text}");
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_default_and_relocated_composer_cache() {
+    let h = tmp("composer-cache");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/Composer")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/composer")
+    } else {
+        h.join(".cache/composer")
+    };
+    let custom = h.join("relocated/composer");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("files");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("COMPOSER_CACHE_DIR", &custom);
+        } else {
+            cmd.env_remove("COMPOSER_CACHE_DIR");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Composer cache"), "{text}");
+        assert!(
+            text.contains("composer clear-cache") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_bundler_and_rubygems_caches() {
+    let h = tmp("ruby-caches");
+    let default_bundler = h.join(".bundle");
+    let custom_bundler = h.join("relocated/bundle");
+    let gem_home = h.join("relocated/gems");
+
+    for (root, relocated) in [
+        (default_bundler.clone(), false),
+        (custom_bundler.clone(), true),
+    ] {
+        let entry = root.join("cache/ruby/2.5.0");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("BUNDLE_USER_HOME", &custom_bundler);
+        } else {
+            cmd.env_remove("BUNDLE_USER_HOME");
+        }
+        cmd.env_remove("BUNDLE_USER_CACHE");
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Bundler cache"), "{text}");
+        assert!(
+            text.contains("Bundler downloads what it needs again")
+                && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+
+    let gems = gem_home.join("cache/rake-13.0.0.gem");
+    fs::create_dir_all(gems.parent().unwrap()).unwrap();
+    fs::write(&gems, b"gem").unwrap();
+    let out = bin(&h)
+        .env("GEM_HOME", &gem_home)
+        .arg("explain")
+        .arg(&gems)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Inside the RubyGems cache"), "{text}");
+    assert!(
+        text.contains("gem cleanup") && text.contains("Verdict: keep"),
+        "{text}"
+    );
     fs::remove_dir_all(h).unwrap();
 }
 
@@ -2982,6 +4105,66 @@ fn explain_recognizes_default_and_relocated_cpp_caches() {
 }
 
 #[test]
+fn fit_and_plan_accept_decimal_gb_and_refuse_invalid_with_exit_2() {
+    use agentdisk_core::json::{parse, Value};
+    let h = tmp("decimal-gb");
+    let repo = h.join("app");
+    sample_repo(&repo);
+
+    let out = bin(&h)
+        .args([
+            "fit",
+            repo.to_str().unwrap(),
+            "--worktrees",
+            "0",
+            "--need",
+            "0.5",
+            "--min-free-gb",
+            "1.5",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.code() == Some(0) || out.status.code() == Some(1),
+        "unexpected exit: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let body = parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
+    assert_eq!(
+        body.get("extra_bytes").and_then(Value::as_u64),
+        Some(agentdisk_core::fit::GIB / 2)
+    );
+    assert_eq!(
+        body.get("keep_free_bytes").and_then(Value::as_u64),
+        Some(agentdisk_core::fit::GIB + agentdisk_core::fit::GIB / 2)
+    );
+
+    for bad in ["-0.5", "nan", "inf", "abc"] {
+        let out = bin(&h)
+            .args([
+                "fit",
+                repo.to_str().unwrap(),
+                "--worktrees",
+                "0",
+                "--need",
+                bad,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "expected exit 2 for '{bad}'");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("--need"),
+            "unexpected stderr for '{bad}': {err}"
+        );
+    }
+
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
 fn cmake_build_folders_need_a_cache_file_inside() {
     let h = tmp("cmake");
     for (name, configured) in [("yes", true), ("no", false)] {
@@ -3004,6 +4187,668 @@ fn cmake_build_folders_need_a_cache_file_inside() {
     );
     assert!(
         out.contains("DEPENDENCY & BUILD FOLDERS (1)") && out.contains("cmake"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_ccache_default_and_relocated_folder() {
+    let h = tmp("ccache-advise");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/ccache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/ccache")
+    } else {
+        h.join(".cache/ccache")
+    };
+    let custom = h.join("relocated/ccache");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("abc/cleanup");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("CCACHE_DIR", &custom);
+        } else {
+            cmd.env_remove("CCACHE_DIR");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the ccache"), "{text}");
+        assert!(
+            text.contains("ccache --clear") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_conda_package_cache_default_and_relocated() {
+    let h = tmp("conda-advise");
+    let default_dir = h.join(".conda/pkgs");
+    let custom = h.join("relocated/conda-pkgs");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("cache");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("CONDA_PKGS_DIRS", &custom);
+        } else {
+            cmd.env_remove("CONDA_PKGS_DIRS");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Conda packages cache"), "{text}");
+        assert!(
+            text.contains("conda clean --all") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_coursier_and_ivy_caches() {
+    let h = tmp("scala-caches");
+    let default_coursier = if cfg!(windows) {
+        h.join("AppData/Local/Coursier/cache/v1")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/Coursier/v1")
+    } else {
+        h.join(".cache/coursier/v1")
+    };
+    let custom = h.join("relocated/coursier");
+    for (folder, name, hint, relocated) in [
+        (
+            default_coursier,
+            "Coursier cache",
+            "Coursier downloads artifacts again",
+            false,
+        ),
+        (
+            custom.clone(),
+            "Coursier cache",
+            "Coursier downloads artifacts again",
+            true,
+        ),
+        (
+            h.join(".ivy2/cache"),
+            "Ivy cache",
+            "Ivy downloads dependencies again",
+            false,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("COURSIER_CACHE", &custom);
+        } else {
+            cmd.env_remove("COURSIER_CACHE");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_hex_and_mix_caches() {
+    let h = tmp("elixir-caches");
+    let custom_hex = h.join("relocated/hex");
+    let custom_mix = h.join("relocated/mix");
+    for (folder, name, hint, env_var, custom, relocated) in [
+        (
+            h.join(".hex/packages"),
+            "Hex packages cache",
+            "Hex downloads packages again",
+            Some("HEX_HOME"),
+            &custom_hex,
+            false,
+        ),
+        (
+            custom_hex.join("packages"),
+            "Hex packages cache",
+            "Hex downloads packages again",
+            Some("HEX_HOME"),
+            &custom_hex,
+            true,
+        ),
+        (
+            h.join(".mix/archives"),
+            "Mix archives",
+            "mix archive.uninstall",
+            Some("MIX_HOME"),
+            &custom_mix,
+            false,
+        ),
+        (
+            custom_mix.join("archives"),
+            "Mix archives",
+            "mix archive.uninstall",
+            Some("MIX_HOME"),
+            &custom_mix,
+            true,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        cmd.env_remove("HEX_HOME").env_remove("MIX_HOME");
+        if relocated {
+            cmd.env(env_var.unwrap(), custom);
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_cabal_and_stack_caches() {
+    let h = tmp("haskell-caches");
+    let default_cabal = if cfg!(windows) {
+        h.join("AppData/Roaming/cabal/packages")
+    } else {
+        h.join(".cabal/packages")
+    };
+    let default_stack = if cfg!(windows) {
+        h.join("AppData/Roaming/stack/pantry")
+    } else {
+        h.join(".stack/pantry")
+    };
+    let custom_cabal = h.join("relocated/cabal");
+    let custom_stack = h.join("relocated/stack");
+    for (folder, name, hint, env_var, custom, relocated) in [
+        (
+            default_cabal,
+            "Cabal packages cache",
+            "cabal downloads packages again",
+            "CABAL_DIR",
+            &custom_cabal,
+            false,
+        ),
+        (
+            custom_cabal.join("packages"),
+            "Cabal packages cache",
+            "cabal downloads packages again",
+            "CABAL_DIR",
+            &custom_cabal,
+            true,
+        ),
+        (
+            default_stack,
+            "Stack downloads",
+            "Stack downloads its package index again",
+            "STACK_ROOT",
+            &custom_stack,
+            false,
+        ),
+        (
+            custom_stack.join("pantry"),
+            "Stack downloads",
+            "Stack downloads its package index again",
+            "STACK_ROOT",
+            &custom_stack,
+            true,
+        ),
+    ] {
+        let entry = folder.join("example");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        cmd.env_remove("CABAL_DIR").env_remove("STACK_ROOT");
+        if relocated {
+            cmd.env(env_var, custom);
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_zig_global_cache() {
+    let h = tmp("zig-cache");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/zig")
+    } else {
+        h.join(".cache/zig")
+    };
+    let custom = h.join("relocated/zig");
+    for (folder, relocated) in [(default_dir, false), (custom.clone(), true)] {
+        let entry = folder.join("o/hash");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("ZIG_GLOBAL_CACHE_DIR", &custom);
+        } else {
+            cmd.env_remove("ZIG_GLOBAL_CACHE_DIR");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Zig global cache"), "{text}");
+        assert!(
+            text.contains("Zig rebuilds its global cache") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_vagrant_box_cache() {
+    let h = tmp("vagrant-cache");
+    let default_dir = h.join(".vagrant.d/boxes");
+    let custom_home = h.join("relocated/vagrant");
+    for (folder, relocated) in [(default_dir, false), (custom_home.join("boxes"), true)] {
+        let entry = folder.join("hash/0/libvirt");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        if relocated {
+            cmd.env("VAGRANT_HOME", &custom_home);
+        } else {
+            cmd.env_remove("VAGRANT_HOME");
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("Inside the Vagrant boxes"), "{text}");
+        assert!(
+            text.contains("vagrant box prune") && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_electron_download_caches() {
+    let h = tmp("electron-caches");
+    let default_electron = if cfg!(windows) {
+        h.join("AppData/Local/electron/Cache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/electron")
+    } else {
+        h.join(".cache/electron")
+    };
+    let default_builder = if cfg!(windows) {
+        h.join("AppData/Local/electron-builder/Cache")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/electron-builder")
+    } else {
+        h.join(".cache/electron-builder")
+    };
+    let custom_electron = h.join("relocated/electron");
+    let custom_builder = h.join("relocated/electron-builder");
+    for (folder, name, hint, env_var, custom, relocated) in [
+        (
+            default_electron,
+            "Electron downloads",
+            "downloads Electron again",
+            "ELECTRON_CACHE",
+            &custom_electron,
+            false,
+        ),
+        (
+            custom_electron.clone(),
+            "Electron downloads",
+            "downloads Electron again",
+            "ELECTRON_CACHE",
+            &custom_electron,
+            true,
+        ),
+        (
+            default_builder,
+            "electron-builder downloads",
+            "downloads the tools again",
+            "ELECTRON_BUILDER_CACHE",
+            &custom_builder,
+            false,
+        ),
+        (
+            custom_builder.clone(),
+            "electron-builder downloads",
+            "downloads the tools again",
+            "ELECTRON_BUILDER_CACHE",
+            &custom_builder,
+            true,
+        ),
+    ] {
+        let entry = folder.join("hash/file.zip");
+        fs::create_dir_all(&entry).unwrap();
+        let mut cmd = bin(&h);
+        cmd.env_remove("electron_config_cache")
+            .env_remove("ELECTRON_CACHE")
+            .env_remove("ELECTRON_BUILDER_CACHE");
+        if relocated {
+            cmd.env(env_var, custom);
+        }
+        let out = cmd.arg("explain").arg(&entry).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains(&format!("Inside the {name}")), "{text}");
+        assert!(
+            text.contains(hint) && text.contains("Verdict: keep"),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn explain_recognizes_jetbrains_ide_caches() {
+    let h = tmp("jetbrains-caches");
+    let default_dir = if cfg!(windows) {
+        h.join("AppData/Local/JetBrains")
+    } else if cfg!(target_os = "macos") {
+        h.join("Library/Caches/JetBrains")
+    } else {
+        h.join(".cache/JetBrains")
+    };
+    let entry = default_dir.join("IntelliJIdea2024.1/caches/content");
+    fs::create_dir_all(&entry).unwrap();
+    let out = bin(&h)
+        .env_remove("XDG_CACHE_HOME")
+        .arg("explain")
+        .arg(&entry)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Inside the JetBrains caches"), "{text}");
+    assert!(
+        text.contains("File > Invalidate Caches") && text.contains("Verdict: keep"),
+        "{text}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn scan_save_writes_history_and_history_shows_it() {
+    let home = tmp("history");
+    let projects = home.join("projects");
+    fs::create_dir_all(projects.join("node_modules")).unwrap();
+    fs::write(projects.join("package.json"), "{}").unwrap();
+    fs::write(projects.join("package-lock.json"), "{}").unwrap();
+    fs::write(projects.join("node_modules/item"), "sample").unwrap();
+    let path = projects.to_str().unwrap();
+    let history_file = home.join("agentdisk").join("history.jsonl");
+
+    // Without --save, nothing is written.
+    let (code, out, _err) = run(&home, &["scan", "-p", path, "--no-agents", "--json"]);
+    assert_eq!(code, 0);
+    assert!(!history_file.exists(), "scan without --save must not write");
+    assert!(out.contains("\"schema_version\""));
+
+    // Two saved scans add two lines, and history reads them.
+    for _ in 0..2 {
+        let (code, _out, _err) = run(
+            &home,
+            &["scan", "-p", path, "--no-agents", "--json", "--save"],
+        );
+        assert_eq!(code, 0);
+    }
+    let lines = fs::read_to_string(&history_file).unwrap();
+    assert_eq!(lines.lines().count(), 2);
+    assert!(lines
+        .lines()
+        .all(|l| agentdisk_core::json::parse(l).is_ok()));
+    assert!(
+        !lines.contains(path),
+        "history stores totals only, no paths"
+    );
+
+    let (code, out, err) = run(&home, &["history", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let value = agentdisk_core::json::parse(&out).unwrap();
+    assert_eq!(
+        value
+            .get("schema_version")
+            .and_then(agentdisk_core::json::Value::as_u64),
+        Some(1)
+    );
+    assert_eq!(
+        value
+            .get("periods")
+            .and_then(agentdisk_core::json::Value::as_arr)
+            .map(|p| p.len()),
+        Some(1)
+    );
+    let (code, out, _err) = run(&home, &["history", "--by", "month"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("History by month"));
+
+    // A damaged line is skipped with a warning and still exits 0.
+    let mut lines = fs::read_to_string(&history_file).unwrap();
+    lines.push_str("not json\n");
+    fs::write(&history_file, lines).unwrap();
+    let (code, out, err) = run(&home, &["history"]);
+    assert_eq!(code, 0);
+    assert!(err.contains("warning: history line 3 is damaged"), "{err}");
+    assert!(out.contains("History by week"));
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn shadow_cljs_build_folders_need_a_marker() {
+    let h = tmp("shadow-cljs");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".shadow-cljs");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("shadow-cljs.edn"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".shadow-cljs")
+            && out.contains("clojurescript"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn platformio_pio_build_folders_need_a_marker() {
+    let h = tmp("pio");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".pio");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("platformio.ini"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".pio")
+            && out.contains("platformio"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn aws_sam_build_folders_need_a_marker() {
+    let h = tmp("aws-sam");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".aws-sam");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("template.yaml"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".aws-sam")
+            && out.contains("aws-sam"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn jekyll_cache_build_folders_need_a_marker() {
+    let h = tmp("jekyll-cache");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".jekyll-cache");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("_config.yml"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".jekyll-cache")
+            && out.contains("jekyll"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn gatsby_cache_build_folders_need_a_marker() {
+    let h = tmp("gatsby-cache");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join(".cache");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("gatsby-config.js"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains(".cache")
+            && out.contains("gatsby"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn carthage_build_folders_need_a_marker() {
+    let h = tmp("carthage");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join("Carthage");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("Cartfile"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains("Carthage")
+            && out.contains("carthage"),
+        "{out}"
+    );
+    fs::remove_dir_all(h).unwrap();
+}
+
+#[test]
+fn dotnet_bin_build_folders_need_a_marker() {
+    let h = tmp("dotnet-bin");
+    for (name, marked) in [("yes", true), ("no", false)] {
+        let folder = h.join("code").join(name).join("bin");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        if marked {
+            fs::write(folder.parent().unwrap().join("App.csproj"), "").unwrap();
+        }
+    }
+    let (_, out, _) = run(
+        &h,
+        &[
+            "scan",
+            "--no-agents",
+            "-p",
+            h.join("code").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("DEPENDENCY & BUILD FOLDERS (1)")
+            && out.contains("bin")
+            && out.contains("dotnet"),
         "{out}"
     );
     fs::remove_dir_all(h).unwrap();

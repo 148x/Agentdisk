@@ -48,5 +48,19 @@ agentdisk recognizes a folder only when at least one of its marker files is next
 | `.stack-work` | Haskell | `stack.yaml`, `package.yaml` | — | `stack build` |
 | `dist-newstyle` | Haskell | `*.cabal`, `cabal.project` | — | `cabal build` |
 | `elm-stuff` | Elm | `elm.json` | — | `elm make` |
+| `.shadow-cljs` | ClojureScript | `shadow-cljs.edn` | — | `automatic` |
+| `.pio` | PlatformIO | `platformio.ini` | — | `pio run` |
+| `.aws-sam` | AWS SAM | `template.yaml`, `template.yml` | — | `sam build` |
+| `.jekyll-cache` | Jekyll | `_config.yml` | — | `automatic` |
+| `.cache` | Gatsby | `gatsby-config.js`, `gatsby-config.ts`, `gatsby-config.mjs` | — | `gatsby build` |
+| `Carthage` | Carthage | `Cartfile` | — | `carthage bootstrap` |
+| `.terraform` | Terraform | `*.tf` | — | `terraform init` |
+| `vendor` | PHP (Composer) | `composer.json` | — | `composer install` |
+| `deps` | Elixir | `mix.exs` | — | `mix deps.get` |
+| `_build` | OCaml (Dune) | `dune-project` | — | `dune build` |
+| `_build` | Erlang | `rebar.config` | — | `rebar3 compile` |
+| `build` | Gleam | `gleam.toml` | — | `gleam build` |
+| `target` | Scala (sbt) | `build.sbt` | — | `sbt compile` |
+| `bin` | .NET | `*.csproj`, `*.fsproj`, `*.vbproj` | — | `dotnet build` |
 
-Finding a recognized folder does not by itself make it eligible for a plan. By default, a build folder must also be git-ignored, contain no tracked files, and have been idle for at least `build_days` (14 days). Godot, Unity, and Unreal folders are kept while their editor is running; files that cannot free space because they are shared through hardlinks are not planned.
+Finding a recognized folder does not by itself make it eligible for a plan. By default, a build folder must also be git-ignored, contain no tracked files, and have been idle for at least `build_days` (14 days). Godot, Unity, and Unreal folders are kept while their editor is running. `bin`, `deps`, `vendor`, `Carthage`, `.terraform` and the `target` or `build` of Maven, Scala and Gleam are only planned inside a git worktree, because people use those names for their own files too. A `.terraform` that holds your chosen workspace (`environment`) or backend settings (`terraform.tfstate`) is always kept. Files that cannot free space because they are shared through hardlinks are not planned.

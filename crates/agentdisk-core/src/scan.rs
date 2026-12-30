@@ -2,6 +2,7 @@
 
 use crate::adapters::{self, Adapter, Class, Kind};
 use crate::git;
+use crate::jj;
 use crate::json::Value;
 use crate::paths::{self, canon, display, slashed};
 use crate::projects::{self, EcoRule};
@@ -18,6 +19,10 @@ pub struct ScanOptions {
     pub max_depth: usize,
     /// Measure agent data dirs from adapters.
     pub agents: bool,
+    /// Adapter ids to scan. Empty means all agents.
+    pub agent_ids: Vec<String>,
+    /// Folders to pass by without entering or measuring.
+    pub skip: Vec<PathBuf>,
 }
 
 impl Default for ScanOptions {
@@ -28,6 +33,8 @@ impl Default for ScanOptions {
             threads: size::default_threads(),
             max_depth: 6,
             agents: true,
+            agent_ids: Vec::new(),
+            skip: Vec::new(),
         }
     }
 }
@@ -56,6 +63,8 @@ pub struct WorktreeItem {
     pub locked: bool,
     pub prunable: bool,
     pub orphan: bool,
+    /// Jujutsu workspace: listed for size, never planned for cleanup.
+    pub jj: bool,
     /// Files changed or untracked (`None` = unknown).
     pub dirty: Option<usize>,
     pub lockfile: Option<(String, u64)>,
@@ -81,6 +90,8 @@ pub struct Report {
     pub warnings: Vec<String>,
     pub disk: Option<(u64, u64)>,
     pub projects: Vec<PathBuf>,
+    /// Configured skip folders that were passed by.
+    pub skipped_folders: usize,
 }
 
 pub fn key(p: &Path) -> String {
@@ -99,8 +110,46 @@ pub fn load_adapters(extra: &[PathBuf]) -> (Vec<Adapter>, Vec<String>) {
     adapters::load(&refs)
 }
 
+/// Check that every requested adapter id exists. The CLI and MCP call this
+/// before scanning so a typo fails with exit code 2 and the known ids.
+pub fn validate_agent_ids(ids: &[String], adapter_dirs: &[PathBuf]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let (adapters, _) = load_adapters(adapter_dirs);
+    let mut known: Vec<String> = adapters.iter().map(|a| a.id.clone()).collect();
+    known.sort();
+    known.dedup();
+    let unknown: Vec<&str> = ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !known.iter().any(|k| k == id))
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let known_list = if known.is_empty() {
+        "(none)".to_string()
+    } else {
+        known.join(", ")
+    };
+    Err(format!(
+        "unknown agent '{}'. Known agents: {known_list}",
+        unknown.join("', '")
+    ))
+}
+
 /// Which agent made this worktree, judged by its path.
 pub fn agent_for_path(adapters: &[Adapter], p: &Path) -> String {
+    agent_for_path_or(adapters, p, "git")
+}
+
+/// Which agent made this Jujutsu workspace, judged by its path.
+pub fn agent_for_jj_path(adapters: &[Adapter], p: &Path) -> String {
+    agent_for_path_or(adapters, p, "jj")
+}
+
+fn agent_for_path_or(adapters: &[Adapter], p: &Path, fallback: &str) -> String {
     let s = slashed(p);
     for a in adapters {
         for e in &a.paths {
@@ -113,7 +162,7 @@ pub fn agent_for_path(adapters: &[Adapter], p: &Path) -> String {
             }
         }
     }
-    "git".to_string()
+    fallback.to_string()
 }
 
 fn lockfile(dir: &Path) -> Option<(String, u64)> {
@@ -135,6 +184,15 @@ fn lockfile(dir: &Path) -> Option<(String, u64)> {
 }
 
 pub fn run(opts: &ScanOptions) -> Report {
+    run_with_progress(opts, None)
+}
+
+/// Like `run`, and lets the caller see measurement progress. The core never
+/// writes progress to the terminal itself.
+pub fn run_with_progress(
+    opts: &ScanOptions,
+    progress: Option<&(dyn Fn(u64, u64) + Sync)>,
+) -> Report {
     let (adapters, mut warnings) = load_adapters(&opts.adapter_dirs);
     let mut report = Report {
         generated: size::now_secs(),
@@ -143,15 +201,32 @@ pub fn run(opts: &ScanOptions) -> Report {
         ..Default::default()
     };
 
+    let selected: HashSet<&str> = opts.agent_ids.iter().map(String::as_str).collect();
+    let keep_agent = |id: &str| selected.is_empty() || selected.contains(id);
+    let skips = projects::SkipList::new(&opts.skip);
+    let mut skipped: HashSet<String> = HashSet::new();
+
     // 1. Agent data folders.
     let mut adapter_worktree_dirs: Vec<PathBuf> = Vec::new();
-    for a in &adapters {
+    for a in adapters.iter().filter(|a| keep_agent(&a.id)) {
         for e in a.paths.iter().filter(|e| e.applies_here()) {
             match e.kind {
-                Kind::Worktree => adapter_worktree_dirs.extend(e.worktree_dirs()),
+                Kind::Worktree => {
+                    for dir in e.worktree_dirs() {
+                        if let Some(entry) = skips.matched(&dir) {
+                            skipped.insert(key(entry));
+                        } else {
+                            adapter_worktree_dirs.push(dir);
+                        }
+                    }
+                }
                 Kind::Dir if opts.agents => {
                     for p in paths::expand(&e.template) {
-                        match size::measure(&p, opts.threads) {
+                        if let Some(entry) = skips.matched(&p) {
+                            skipped.insert(key(entry));
+                            continue;
+                        }
+                        match size::measure_with_progress(&p, opts.threads, progress) {
                             Ok(t) => report.agents.push(AgentItem {
                                 adapter: a.id.clone(),
                                 agent: a.name.clone(),
@@ -199,9 +274,50 @@ pub fn run(opts: &ScanOptions) -> Report {
         }
     }
     roots.extend(adapter_worktree_dirs.iter().cloned());
-    let scan = projects::walk(&roots, opts.max_depth);
+    let scan = projects::walk_with_skip(&roots, opts.max_depth, &skips);
+    for p in &scan.skipped {
+        skipped.insert(key(p));
+    }
 
-    // 3. Worktrees, via git.
+    // 3. Worktrees: Jujutsu workspaces first, then git worktrees.
+    let mut seen_wt: HashSet<String> = HashSet::new();
+    let mut excluded_wt: Vec<String> = Vec::new();
+    for root in &scan.jj {
+        let Some(ws) = jj::workspace_at(root) else {
+            continue;
+        };
+        // The main workspace is the repository itself, like a git checkout.
+        if ws.path == ws.repo || !seen_wt.insert(key(&ws.path)) {
+            continue;
+        }
+        if let Some(entry) = skips.matched(&ws.path) {
+            skipped.insert(key(entry));
+            excluded_wt.push(key(&ws.path));
+            continue;
+        }
+        let agent = agent_for_jj_path(&adapters, &ws.path);
+        if !keep_agent(&agent) {
+            excluded_wt.push(key(&ws.path));
+            continue;
+        }
+        report.worktrees.push(WorktreeItem {
+            agent,
+            dirty: None,
+            lockfile: lockfile(&ws.path),
+            totals: size::measure_with_progress(&ws.path, opts.threads, progress)
+                .unwrap_or_default(),
+            repo: Some(ws.repo),
+            path: ws.path,
+            head: None,
+            branch: None,
+            locked: false,
+            prunable: false,
+            orphan: false,
+            jj: true,
+        });
+    }
+
+    // Git worktrees.
     let have_git = git::available();
     if !have_git && (!scan.repos.is_empty() || !scan.linked.is_empty()) {
         warnings.push("git not found: worktree details are limited".into());
@@ -222,7 +338,6 @@ pub fn run(opts: &ScanOptions) -> Report {
         }
     }
     let mut seen_repo = HashSet::new();
-    let mut seen_wt: HashSet<String> = HashSet::new();
     for repo in repo_roots {
         if !seen_repo.insert(key(&repo)) {
             continue;
@@ -231,14 +346,26 @@ pub fn run(opts: &ScanOptions) -> Report {
             if w.is_main || w.bare || !seen_wt.insert(key(&w.path)) {
                 continue;
             }
+            if let Some(entry) = skips.matched(&w.path) {
+                skipped.insert(key(entry));
+                excluded_wt.push(key(&w.path));
+                continue;
+            }
+            let agent = agent_for_path(&adapters, &w.path);
+            if !keep_agent(&agent) {
+                excluded_wt.push(key(&w.path));
+                continue;
+            }
             let exists = w.path.exists();
             let totals = if exists {
-                size::measure(&w.path, opts.threads).unwrap_or_default()
+                size::measure_with_progress(&w.path, opts.threads, progress).unwrap_or_default()
             } else {
                 Totals::default()
             };
+            // A git worktree that jj works in too is never planned either.
+            let jj = jj::is_workspace_root(&w.path);
             report.worktrees.push(WorktreeItem {
-                agent: agent_for_path(&adapters, &w.path),
+                agent,
                 dirty: if exists {
                     git::dirty_files(&w.path).map(|d| d.len())
                 } else {
@@ -252,6 +379,7 @@ pub fn run(opts: &ScanOptions) -> Report {
                 locked: w.locked,
                 prunable: w.prunable || !exists,
                 orphan: false,
+                jj,
                 totals,
             });
         }
@@ -260,9 +388,19 @@ pub fn run(opts: &ScanOptions) -> Report {
         if !seen_wt.insert(key(&o)) {
             continue;
         }
+        if let Some(entry) = skips.matched(&o) {
+            skipped.insert(key(entry));
+            excluded_wt.push(key(&o));
+            continue;
+        }
+        let agent = agent_for_path(&adapters, &o);
+        if !keep_agent(&agent) {
+            excluded_wt.push(key(&o));
+            continue;
+        }
         report.worktrees.push(WorktreeItem {
-            agent: agent_for_path(&adapters, &o),
-            totals: size::measure(&o, opts.threads).unwrap_or_default(),
+            agent,
+            totals: size::measure_with_progress(&o, opts.threads, progress).unwrap_or_default(),
             lockfile: lockfile(&o),
             path: o,
             repo: None,
@@ -271,6 +409,7 @@ pub fn run(opts: &ScanOptions) -> Report {
             locked: false,
             prunable: false,
             orphan: true,
+            jj: false,
             dirty: None,
         });
     }
@@ -290,11 +429,22 @@ pub fn run(opts: &ScanOptions) -> Report {
         if !seen_eco.insert(k.clone()) {
             continue;
         }
+        if excluded_wt
+            .iter()
+            .any(|wk| k.starts_with(&format!("{wk}/")))
+        {
+            continue;
+        }
+        if let Some(entry) = skips.matched(&e.path) {
+            skipped.insert(key(entry));
+            continue;
+        }
         let worktree = wt_keys
             .iter()
             .find(|(wk, _)| k.starts_with(&format!("{wk}/")))
             .map(|(_, p)| p.clone());
-        let totals = size::measure(&e.path, opts.threads).unwrap_or_default();
+        let totals =
+            size::measure_with_progress(&e.path, opts.threads, progress).unwrap_or_default();
         report.eco.push(EcoItem {
             path: e.path,
             rule: e.rule,
@@ -309,6 +459,7 @@ pub fn run(opts: &ScanOptions) -> Report {
 
     report.adapters = adapters;
     report.warnings = warnings;
+    report.skipped_folders = skipped.len();
     report
 }
 
@@ -351,6 +502,9 @@ pub fn summary(r: &Report) -> Summary {
 }
 
 fn wt_status(w: &WorktreeItem) -> String {
+    if w.jj {
+        return "jj workspace".to_string();
+    }
     let mut st = Vec::new();
     if w.orphan {
         st.push("orphan".to_string());
@@ -439,40 +593,32 @@ pub fn render_with_paths(r: &Report, full_paths: bool) -> String {
     )
 }
 
+/// Says that the numbers leave out the folders under `skip`.
+fn skipped_note(r: &Report) -> String {
+    match r.skipped_folders {
+        0 => String::new(),
+        1 => "Skipped 1 folder listed under skip in config.toml.\n".into(),
+        n => format!("Skipped {n} folders listed under skip in config.toml.\n"),
+    }
+}
+
 pub fn render_view(r: &Report, view: &View) -> String {
-    let full_paths = view.full_paths;
-    let (agents, agents_omitted) = view.select(&r.agents, |a| a.totals.allocated_bytes);
-    let (worktrees, worktrees_omitted) = view.select(&r.worktrees, |w| w.totals.allocated_bytes);
-    let (eco, eco_omitted) = view.select(&r.eco, |e| e.totals.allocated_bytes);
-    let now = r.generated;
-    let mut out = format!("agentdisk scan — {}\n", util::datetime(now));
-    out.push_str("Read-only. Nothing was changed.\n\n");
+    let built = build_view(r, view, RenderKind::Text);
+    let mut out = format!("agentdisk scan — {}\n", util::datetime(r.generated));
+    out.push_str("Read-only. Nothing was changed.\n");
+    out.push_str(&skipped_note(r));
+    out.push('\n');
 
     out.push_str("AGENT & TOOL DATA\n");
     if r.agents.is_empty() {
         out.push_str("  No agent or tool data found.\n");
     } else {
-        let mut rows = agents;
-        rows.sort_by_key(|x| std::cmp::Reverse(x.totals.allocated_bytes));
-        let rows: Vec<Vec<String>> = rows
-            .iter()
-            .map(|a| {
-                vec![
-                    a.agent.clone(),
-                    a.what.clone() + if a.documented { "" } else { " *" },
-                    a.class.to_string(),
-                    human(a.totals.allocated_bytes),
-                    util::age(a.totals.idle_days(now)),
-                    util::table_path(&a.path, 60, full_paths),
-                ]
-            })
-            .collect();
         out.push_str(&table(
-            &["Agent", "What", "Class", "On disk", "Idle", "Path"],
-            &rows,
-            &[3, 4],
+            &built.agents.headers,
+            &built.agents.rows,
+            &built.agents.right,
         ));
-        out.push_str(&agents_omitted.line());
+        out.push_str(&built.agents_omitted.line());
         out.push_str("  * = undocumented location, report only.\n");
     }
 
@@ -486,87 +632,30 @@ pub fn render_view(r: &Report, view: &View) -> String {
             out.push_str("  No extra worktrees found.\n");
         }
     } else {
-        let rows: Vec<Vec<String>> = worktrees
-            .iter()
-            .map(|w| {
-                vec![
-                    w.agent.clone(),
-                    w.repo
-                        .as_ref()
-                        .and_then(|p| p.file_name())
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "?".into()),
-                    w.branch.clone().unwrap_or_else(|| "-".into()),
-                    util::age(w.totals.idle_days(now)),
-                    human(w.totals.allocated_bytes),
-                    human(w.totals.reclaimable_bytes),
-                    wt_status(w),
-                    util::table_path(&w.path, 50, full_paths),
-                ]
-            })
-            .collect();
         out.push_str(&table(
-            &[
-                "Agent",
-                "Repo",
-                "Branch",
-                "Idle",
-                "On disk",
-                "Reclaimable",
-                "Status",
-                "Path",
-            ],
-            &rows,
-            &[3, 4, 5],
+            &built.worktrees.headers,
+            &built.worktrees.rows,
+            &built.worktrees.right,
         ));
-        out.push_str(&worktrees_omitted.line());
+        out.push_str(&built.worktrees_omitted.line());
     }
 
     out.push_str(&format!("\nDEPENDENCY & BUILD FOLDERS ({})\n", r.eco.len()));
     if r.eco.is_empty() {
         out.push_str("  None found.\n");
     } else {
-        let most = view.limit.unwrap_or(40);
-        let rows: Vec<Vec<String>> = eco
-            .iter()
-            .take(most)
-            .map(|e| {
-                vec![
-                    e.rule.dir.to_string(),
-                    e.rule.ecosystem.to_string(),
-                    if e.worktree.is_some() {
-                        "worktree"
-                    } else {
-                        "project"
-                    }
-                    .to_string(),
-                    util::age(e.totals.idle_days(now)),
-                    human(e.totals.allocated_bytes),
-                    human(e.totals.reclaimable_bytes),
-                    util::table_path(&e.path, 60, full_paths),
-                ]
-            })
-            .collect();
         out.push_str(&table(
-            &[
-                "Folder",
-                "Type",
-                "In",
-                "Idle",
-                "On disk",
-                "Reclaimable",
-                "Path",
-            ],
-            &rows,
-            &[3, 4, 5],
+            &built.eco.headers,
+            &built.eco.rows,
+            &built.eco.right,
         ));
-        if eco.len() > most {
+        if built.eco_undisplayed > 0 {
             out.push_str(&format!(
                 "  … and {} more (use --json for all)\n",
-                eco.len() - most
+                built.eco_undisplayed
             ));
         }
-        out.push_str(&eco_omitted.line());
+        out.push_str(&built.eco_omitted.line());
     }
 
     let s = summary(r);
@@ -595,23 +684,11 @@ pub fn render_view(r: &Report, view: &View) -> String {
         ));
     }
 
-    let present: HashSet<&str> = r
-        .agents
-        .iter()
-        .map(|a| a.adapter.as_str())
-        .chain(r.worktrees.iter().map(|w| w.agent.as_str()))
-        .collect();
-    let policies: Vec<String> = r
-        .adapters
-        .iter()
-        .filter(|a| present.contains(a.id.as_str()))
-        .filter_map(|a| a.policy.as_ref().map(|p| format!("  {}: {p}", a.name)))
-        .collect();
+    let policies = policies(r);
     if !policies.is_empty() {
         out.push_str("\nWHAT YOUR AGENTS CLEAN UP THEMSELVES\n");
         for p in policies {
-            out.push_str(&p);
-            out.push('\n');
+            out.push_str(&format!("  {p}\n"));
         }
     }
     if !r.warnings.is_empty() {
@@ -625,6 +702,342 @@ pub fn render_view(r: &Report, view: &View) -> String {
         "\nNext: `{cmd} advise` for savings tips, `{cmd} plan` for a safe cleanup plan.\n"
     ));
     out
+}
+
+/// Markdown report for pasting into issues and chats. Home folders show as `~`
+/// and pipes in table cells are escaped.
+pub fn render_markdown_view(r: &Report, view: &View) -> String {
+    let built = build_view(r, view, RenderKind::Markdown);
+    let mut out = format!(
+        "# agentdisk scan — {}\n\nRead-only. Nothing was changed.\n{}\n",
+        util::datetime(r.generated),
+        skipped_note(r)
+    );
+
+    out.push_str("## AGENT & TOOL DATA\n\n");
+    if r.agents.is_empty() {
+        out.push_str("_No agent or tool data found._\n");
+    } else {
+        out.push_str(&markdown_table(&built.agents));
+        out.push_str(&markdown_omitted(built.agents_omitted));
+        out.push_str("\n_* = undocumented location, report only._\n");
+    }
+
+    out.push_str(&format!("\n## WORKTREES ({})\n\n", r.worktrees.len()));
+    if r.worktrees.is_empty() {
+        if r.projects.is_empty() {
+            out.push_str(
+                "_None in agent folders. Add `--projects <folder>` to scan your repositories too._\n",
+            );
+        } else {
+            out.push_str("_No extra worktrees found._\n");
+        }
+    } else {
+        out.push_str(&markdown_table(&built.worktrees));
+        out.push_str(&markdown_omitted(built.worktrees_omitted));
+    }
+
+    out.push_str(&format!(
+        "\n## DEPENDENCY & BUILD FOLDERS ({})\n\n",
+        r.eco.len()
+    ));
+    if r.eco.is_empty() {
+        out.push_str("_None found._\n");
+    } else {
+        out.push_str(&markdown_table(&built.eco));
+        if built.eco_undisplayed > 0 {
+            out.push_str(&format!(
+                "\n_… and {} more (use `--json` for all)_\n",
+                built.eco_undisplayed
+            ));
+        }
+        out.push_str(&markdown_omitted(built.eco_omitted));
+    }
+
+    let s = summary(r);
+    out.push_str("\n## SUMMARY\n\n");
+    out.push_str(&format!(
+        "- Agent data: {} user data, {} regenerable, {} other\n",
+        human(s.agent_user),
+        human(s.agent_regen),
+        human(s.agent_other)
+    ));
+    out.push_str(&format!(
+        "- Worktrees: {} on disk, {} reclaimable\n",
+        human(s.worktrees),
+        human(s.worktree_reclaim)
+    ));
+    out.push_str(&format!(
+        "- Build/deps (projects): {} on disk, {} reclaimable\n",
+        human(s.eco_outside),
+        human(s.eco_outside_reclaim)
+    ));
+    if let Some((free, total)) = r.disk {
+        out.push_str(&format!(
+            "- Free on home drive: {} of {}\n",
+            human(free),
+            human(total)
+        ));
+    }
+
+    let policies = policies(r);
+    if !policies.is_empty() {
+        out.push_str("\n## WHAT YOUR AGENTS CLEAN UP THEMSELVES\n\n");
+        for p in policies {
+            out.push_str(&format!("- {}\n", markdown_cell(&p)));
+        }
+    }
+    if !r.warnings.is_empty() {
+        out.push_str("\n## WARNINGS\n\n");
+        for w in &r.warnings {
+            out.push_str(&format!("- {}\n", markdown_cell(&hide_home(w))));
+        }
+    }
+    let cmd = util::cmd();
+    out.push_str(&format!(
+        "\nNext: `{cmd} advise` for savings tips, `{cmd} plan` for a safe cleanup plan.\n"
+    ));
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RenderKind {
+    Text,
+    Markdown,
+}
+
+struct Section {
+    headers: Vec<&'static str>,
+    right: Vec<usize>,
+    rows: Vec<Vec<String>>,
+}
+
+struct BuiltView {
+    agents: Section,
+    agents_omitted: Omitted,
+    worktrees: Section,
+    worktrees_omitted: Omitted,
+    eco: Section,
+    eco_omitted: Omitted,
+    eco_undisplayed: usize,
+}
+
+fn tilde_path(path: &Path, home: &Path) -> Option<String> {
+    let rest = path.strip_prefix(home).ok()?;
+    let tail = display(rest);
+    if tail.is_empty() {
+        Some("~".into())
+    } else {
+        Some(format!("~{}{tail}", std::path::MAIN_SEPARATOR))
+    }
+}
+
+fn markdown_path(path: &Path) -> String {
+    let home = paths::home();
+    if let Some(p) = tilde_path(path, &home) {
+        return p;
+    }
+    if let Ok(canon) = std::fs::canonicalize(&home) {
+        if let Some(p) = tilde_path(path, &canon) {
+            return p;
+        }
+    }
+    display(path)
+}
+
+/// Shows home folders as `~` in running text, such as a warning, for reports that people share.
+pub fn hide_home(text: &str) -> String {
+    let home = paths::home();
+    let mut homes = vec![display(&home), display(&canon(&home))];
+    homes.extend(homes.clone().iter().map(|h| h.replace('\\', "/")));
+    homes.sort_by_key(|h| std::cmp::Reverse(h.len()));
+    homes.dedup();
+    let mut text = text.to_string();
+    for home in homes.iter().filter(|h| h.len() > 3) {
+        let mut out = String::new();
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(home.as_str()) {
+            let after = &rest[at + home.len()..];
+            out.push_str(&rest[..at]);
+            // "/home/al" is not the start of "/home/alice".
+            let whole = !after.starts_with(|c: char| c.is_alphanumeric() || "-_.".contains(c));
+            out.push_str(if whole { "~" } else { home });
+            rest = after;
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    text
+}
+
+fn path_cell(path: &Path, max: usize, full_paths: bool, kind: RenderKind) -> String {
+    match kind {
+        RenderKind::Text => util::table_path(path, max, full_paths),
+        // As code: Markdown would read `__pycache__` as bold and drop the backslash in `\\.venv`.
+        RenderKind::Markdown => format!("`{}`", markdown_path(path).replace('`', "'")),
+    }
+}
+
+fn build_view(r: &Report, view: &View, kind: RenderKind) -> BuiltView {
+    let now = r.generated;
+    let full_paths = view.full_paths;
+    let (agents, agents_omitted) = view.select(&r.agents, |a| a.totals.allocated_bytes);
+    let (worktrees, worktrees_omitted) = view.select(&r.worktrees, |w| w.totals.allocated_bytes);
+    let (eco, eco_omitted) = view.select(&r.eco, |e| e.totals.allocated_bytes);
+
+    let mut agent_rows = agents;
+    agent_rows.sort_by_key(|x| std::cmp::Reverse(x.totals.allocated_bytes));
+    let agents = Section {
+        headers: vec!["Agent", "What", "Class", "On disk", "Idle", "Path"],
+        right: vec![3, 4],
+        rows: agent_rows
+            .iter()
+            .map(|a| {
+                vec![
+                    a.agent.clone(),
+                    a.what.clone() + if a.documented { "" } else { " *" },
+                    a.class.to_string(),
+                    human(a.totals.allocated_bytes),
+                    util::age(a.totals.idle_days(now)),
+                    path_cell(&a.path, 60, full_paths, kind),
+                ]
+            })
+            .collect(),
+    };
+
+    let worktrees = Section {
+        headers: vec![
+            "Agent",
+            "Repo",
+            "Branch",
+            "Idle",
+            "On disk",
+            "Reclaimable",
+            "Status",
+            "Path",
+        ],
+        right: vec![3, 4, 5],
+        rows: worktrees
+            .iter()
+            .map(|w| {
+                vec![
+                    w.agent.clone(),
+                    w.repo
+                        .as_ref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "?".into()),
+                    w.branch.clone().unwrap_or_else(|| "-".into()),
+                    util::age(w.totals.idle_days(now)),
+                    human(w.totals.allocated_bytes),
+                    human(w.totals.reclaimable_bytes),
+                    wt_status(w),
+                    path_cell(&w.path, 50, full_paths, kind),
+                ]
+            })
+            .collect(),
+    };
+
+    let most = view.limit.unwrap_or(40);
+    let eco_undisplayed = eco.len().saturating_sub(most);
+    let eco = Section {
+        headers: vec![
+            "Folder",
+            "Type",
+            "In",
+            "Idle",
+            "On disk",
+            "Reclaimable",
+            "Path",
+        ],
+        right: vec![3, 4, 5],
+        rows: eco
+            .iter()
+            .take(most)
+            .map(|e| {
+                vec![
+                    e.rule.dir.to_string(),
+                    e.rule.ecosystem.to_string(),
+                    if e.worktree.is_some() {
+                        "worktree"
+                    } else {
+                        "project"
+                    }
+                    .to_string(),
+                    util::age(e.totals.idle_days(now)),
+                    human(e.totals.allocated_bytes),
+                    human(e.totals.reclaimable_bytes),
+                    path_cell(&e.path, 60, full_paths, kind),
+                ]
+            })
+            .collect(),
+    };
+
+    BuiltView {
+        agents,
+        agents_omitted,
+        worktrees,
+        worktrees_omitted,
+        eco,
+        eco_omitted,
+        eco_undisplayed,
+    }
+}
+
+fn policies(r: &Report) -> Vec<String> {
+    let present: HashSet<&str> = r
+        .agents
+        .iter()
+        .map(|a| a.adapter.as_str())
+        .chain(r.worktrees.iter().map(|w| w.agent.as_str()))
+        .collect();
+    r.adapters
+        .iter()
+        .filter(|a| present.contains(a.id.as_str()))
+        .filter_map(|a| a.policy.as_ref().map(|p| format!("{}: {p}", a.name)))
+        .collect()
+}
+
+fn markdown_cell(cell: &str) -> String {
+    cell.replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+fn markdown_table(section: &Section) -> String {
+    let mut out = String::new();
+    out.push('|');
+    for h in &section.headers {
+        out.push_str(&format!(" {} |", markdown_cell(h)));
+    }
+    out.push('\n');
+    out.push('|');
+    for i in 0..section.headers.len() {
+        out.push_str(if section.right.contains(&i) {
+            " ---: |"
+        } else {
+            " --- |"
+        });
+    }
+    out.push('\n');
+    for row in &section.rows {
+        out.push('|');
+        for cell in row {
+            out.push_str(&format!(" {} |", markdown_cell(cell)));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn markdown_omitted(omitted: Omitted) -> String {
+    if omitted.count == 0 {
+        return String::new();
+    }
+    format!(
+        // Without the empty line this would become a row of the table.
+        "\n_… and {} smaller ({}) not shown_\n",
+        omitted.count,
+        human(omitted.bytes)
+    )
 }
 
 fn totals_json(t: &Totals) -> Value {
@@ -672,7 +1085,7 @@ pub fn to_json_view(r: &Report, view: &View) -> Value {
     let worktrees = worktrees
         .iter()
         .map(|w| {
-            Value::obj(vec![
+            let mut fields = vec![
                 ("path", display(&w.path).into()),
                 ("repo", w.repo.as_ref().map(|p| display(p)).into()),
                 ("agent", w.agent.as_str().into()),
@@ -687,7 +1100,11 @@ pub fn to_json_view(r: &Report, view: &View) -> Value {
                     w.lockfile.as_ref().map(|(n, _)| n.as_str()).into(),
                 ),
                 ("totals", totals_json(&w.totals)),
-            ])
+            ];
+            if w.jj {
+                fields.push(("jj", true.into()));
+            }
+            Value::obj(fields)
         })
         .collect::<Vec<_>>();
     let eco = eco
@@ -752,6 +1169,7 @@ pub fn to_json_view(r: &Report, view: &View) -> Value {
                 .collect::<Vec<_>>()
                 .into(),
         ),
+        ("skipped_folders", r.skipped_folders.into()),
     ];
     if view.limit.is_some() || view.min_bytes > 0 {
         fields.push((
@@ -802,6 +1220,7 @@ mod tests {
             locked: false,
             prunable: false,
             orphan: false,
+            jj: false,
             dirty: None,
             lockfile: None,
             totals: totals(allocated_bytes, reclaimable_bytes),
@@ -896,6 +1315,22 @@ mod tests {
     }
 
     #[test]
+    fn json_marks_only_jj_workspaces() {
+        let mut jj = worktree(200, 200);
+        jj.jj = true;
+        let report = Report {
+            worktrees: vec![worktree(100, 100), jj],
+            ..Report::default()
+        };
+
+        let json = to_json(&report);
+        let list = json.get("worktrees").unwrap().as_arr().unwrap();
+        assert!(list[0].get("jj").is_none());
+        assert_eq!(list[1].get("jj").and_then(Value::as_bool), Some(true));
+        assert!(render(&report).contains("jj workspace"));
+    }
+
+    #[test]
     fn scan_table_can_keep_the_full_path() {
         let mut entry = eco(None, 4096, 4096);
         entry.path = PathBuf::from(
@@ -910,6 +1345,40 @@ mod tests {
         let terminal = render(&report);
         assert!(!terminal.contains(&path));
         assert!(terminal.contains(&util::short_path(&path, 60)));
+    }
+
+    #[test]
+    fn markdown_scan_builds_tables_escapes_pipes_and_hides_home() {
+        let home = paths::home();
+        let mut report = summary_report();
+        report.eco[1].path = home.join("work|space").join("project").join("node_modules");
+        let shown_path = tilde_path(&report.eco[1].path, &home).unwrap();
+        let view = View {
+            limit: Some(1),
+            min_bytes: 0,
+            full_paths: false,
+        };
+
+        let md = render_markdown_view(&report, &view);
+
+        assert!(md.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"));
+        assert!(md.contains(&shown_path.replace('|', "\\|")), "{md}");
+        assert!(!md.contains(&display(&home)), "{md}");
+        assert!(md.contains("|\n\n_… and 1 smaller"), "{md}");
+        assert!(md.contains("## SUMMARY"), "{md}");
+        // The text view is unchanged and still cuts long paths.
+        assert!(render_view(&report, &view).contains("DEPENDENCY & BUILD FOLDERS (2)"));
+    }
+
+    #[test]
+    fn hide_home_replaces_only_the_whole_home_folder() {
+        let home = display(&paths::home());
+        assert_eq!(
+            hide_home(&format!("not found: {home}/code, {home}")),
+            "not found: ~/code, ~"
+        );
+        let other = format!("not found: {home}2/code");
+        assert_eq!(hide_home(&other), other);
     }
 
     #[test]

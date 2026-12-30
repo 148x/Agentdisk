@@ -1,0 +1,21 @@
+id = "nimbalyst"
+name = "Nimbalyst"
+vendor = "Nimbalyst"
+docs = ["https://github.com/nimbalyst/nimbalyst", "https://nimbalyst.com"]
+policy = "Sessions, trackers, settings and logs live in the app's userData folder. Worktrees are created beside each project in <project>_worktrees and stay until you remove them."
+processes = ["Nimbalyst", "Nimbalyst.exe"]
+verified = "2026-12 from source"
+
+[[path]]
+id = "data"
+path = "{env:NIMBALYST_USER_DATA_DIR|appdata/@nimbalyst/electron}"
+class = "user-data"
+documented = true
+note = "SQLite database, sessions, transcripts, settings and logs."
+
+[[path]]
+id = "update-cache"
+path = "{home}/.nimbalyst-wiki"
+class = "regenerable"
+documented = true
+note = "Update-check cache of the nimbalyst wiki CLI."
