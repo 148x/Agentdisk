@@ -51,5 +51,6 @@ agentdisk recognizes a folder only when at least one of its marker files is next
 | `.shadow-cljs` | ClojureScript | `shadow-cljs.edn` | — | `automatic` |
 | `.pio` | PlatformIO | `platformio.ini` | — | `pio run` |
 | `.aws-sam` | AWS SAM | `template.yaml`, `template.yml` | — | `sam build` |
+| `.jekyll-cache` | Jekyll | `_config.yml` | — | `automatic` |
 
 Finding a recognized folder does not by itself make it eligible for a plan. By default, a build folder must also be git-ignored, contain no tracked files, and have been idle for at least `build_days` (14 days). Godot, Unity, and Unreal folders are kept while their editor is running; files that cannot free space because they are shared through hardlinks are not planned.
