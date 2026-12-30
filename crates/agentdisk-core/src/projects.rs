@@ -348,6 +348,13 @@ pub const RULES: &[EcoRule] = &[
         editor: None,
         rebuild: "elm make",
     },
+    EcoRule {
+        dir: ".shadow-cljs",
+        ecosystem: "clojurescript",
+        markers: &["shadow-cljs.edn"],
+        editor: None,
+        rebuild: "automatic",
+    },
 ];
 
 /// Folder names never descended into while walking.
