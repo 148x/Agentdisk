@@ -180,6 +180,10 @@ const BUILTIN: &[(&str, &str)] = &[
     ("rovo-dev", include_str!("../adapters/rovo-dev.toml")),
     ("gptme", include_str!("../adapters/gptme.toml")),
     ("letta-code", include_str!("../adapters/letta-code.toml")),
+    (
+        "claude-squad",
+        include_str!("../adapters/claude-squad.toml"),
+    ),
 ];
 
 /// Built-in adapters plus any `*.toml` in the given extra directories.
@@ -708,6 +712,14 @@ mod tests {
         let (adapters, warnings) = load(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let adapter = adapters.iter().find(|a| a.id == "letta-code").unwrap();
+        assert!(!adapter.paths.is_empty());
+    }
+
+    #[test]
+    fn claude_squad_adapter_is_built_in() {
+        let (adapters, warnings) = load(&[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let adapter = adapters.iter().find(|a| a.id == "claude-squad").unwrap();
         assert!(!adapter.paths.is_empty());
     }
 
