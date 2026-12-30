@@ -205,6 +205,13 @@ pub fn known_caches() -> Vec<Cache> {
             env("TORCH_HOME").unwrap_or_else(|| h.join(".cache/torch")),
             "delete model files you no longer use; torch downloads them again",
         ),
+        cache(
+            "Vagrant boxes",
+            env("VAGRANT_HOME")
+                .unwrap_or_else(|| h.join(".vagrant.d"))
+                .join("boxes"),
+            "vagrant box prune",
+        ),
     ];
     if !cfg!(windows) {
         all.push(cache(
