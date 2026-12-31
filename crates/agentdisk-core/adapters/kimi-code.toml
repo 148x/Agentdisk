@@ -5,7 +5,7 @@ docs = ["https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/data-loca
 policy = "No automatic cleanup is documented."
 cleanup = "/worktree (inside Kimi Code) removes its worktrees"
 processes = ["kimi", "kimi.exe"]
-verified = "2026-12 from docs"
+verified = "2026-12 from docs, cache seen on Linux (Kimi Code 2.9.1)"
 
 [[path]]
 id = "worktrees"
@@ -26,6 +26,13 @@ id = "input-history"
 path = "{env:KIMI_CODE_HOME|home/.kimi-code}/user-history"
 class = "user-data"
 documented = true
+
+[[path]]
+id = "cache"
+path = "{env:KIMI_CODE_HOME|home/.kimi-code}/cache"
+class = "regenerable"
+documented = false
+note = "Query-store cache (cache/query-store). Rebuilt when Kimi Code runs."
 
 [[path]]
 id = "logs"
