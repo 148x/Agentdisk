@@ -709,7 +709,7 @@ fn scan_markdown_hides_home_and_escapes_pipes() {
     );
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"),
+        out.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Measured | Path |"),
         "{out}"
     );
     assert!(out.contains(shown), "{out}");

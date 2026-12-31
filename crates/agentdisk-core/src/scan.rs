@@ -1432,7 +1432,9 @@ mod tests {
 
         let md = render_markdown_view(&report, &view);
 
-        assert!(md.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Path |"));
+        assert!(
+            md.contains("| Folder | Type | In | Idle | On disk | Reclaimable | Measured | Path |")
+        );
         assert!(md.contains(&shown_path.replace('|', "\\|")), "{md}");
         assert!(!md.contains(&display(&home)), "{md}");
         assert!(md.contains("|\n\n_… and 1 smaller"), "{md}");
